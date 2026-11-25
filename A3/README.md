@@ -1,23 +1,92 @@
-# Assignment 3 - M1
+# Assignment 3 · MSR-VTT video–text retrieval
 
-Selected dataset: [PairDX, Zenodo record 17452236](https://zenodo.org/records/17452236).
-Task: six-class classification from a medical image and its caption.
+[Milestone 2 results](../assignment3.html#m2) · [Experiment log](../experiment_log.md)
 
-- [Editable proposal](proposal.md)
-- [Submission PDF](G09_A3_M1_Proposal.pdf)
-- [Assignment page](../assignment3.html)
+## M2 submission
 
-The archive contains 103,384 candidate records, rather than the 22,665 balanced pairs
-advertised in the record. The proposal explains the measured distribution, remaining
-pair checks, article-level split plan, models and compute budget. Instructor approval
-is pending; no main experiments have been run.
+The draft reports three seed-42 models on the official test split. Each gallery has 2,990 candidates. Recall@1/5/10 and median rank are computed over the queries in that row.
 
-To rebuild the PDF and assignment page after editing the proposal:
+| Model | Query → target | Test queries |
+| --- | --- | ---: |
+| Video-only ResNet-18 | First four sampled frames → last four frames of the same clip | 2,990 |
+| Text-only MiniLM | Alternate caption → lowest-ID caption for the same clip | 52,554 |
+| Simple fusion with CLIP ViT-B/32 | Caption → video represented by the mean of eight normalized frame embeddings | 55,544 |
+
+The ResNet-18 + MiniLM reference and zero-shot CLIP use the same caption-to-video task as fine-tuned CLIP. The page gives the measured results and explains which comparisons share the same queries.
+
+## Reproduce M2
+
+Run the commands from the repository root. The recorded environment used Python 3.12.10, PyTorch 2.9.1+cu128, Torchvision 0.24.1+cu128, Transformers 4.57.6, PyAV 19.0.2, NumPy 2.5.5, safetensors and Pillow. Point `TORCH_HOME` and `HF_HOME` at your model caches if needed.
+
+Data, pretrained weights and run artifacts live under the Git-ignored `output/` tree on the experiment machine. For a fresh dataset, place `MSRVTT_Videos.zip`, `train_val_videodatainfo.json` and `test_videodatainfo.json.zip` in `output/a3/msrvtt`. The audit command verifies the sources and builds the retained manifests. The download locations and filtering decisions are in the [dataset preparation log](../experiment_log.md#2026-11-24--msr-vtt-dataset-preparation).
 
 ```powershell
-python -m pip install reportlab markdown-it-py
-python A3/build_proposal.py
+python -B -m A3.audit_msrvtt --stage all
+python -B -m unittest A3.test_msrvtt_e2e
 ```
 
-Run from the repository root. The builder uses Windows Arial fonts and writes only
-the PDF and assignment page; it creates no run logs. The raw dataset is not bundled.
+To evaluate the three existing submission checkpoints, use a fresh directory for the repeat reports. Each evaluation checks the six manifest hashes against its checkpoint.
+
+```powershell
+$data = 'output/a3/msrvtt'
+$reports = "$data/m2_repeat_eval"
+$baseline = "$data/retrain_seed42_30ep"
+$clip = "$data/clip_full_seed42/CLIP-B32-FULL/seed_42/full"
+python -B -m A3.train_msrvtt_e2e evaluate --checkpoint "$baseline/M2-VIDEO/seed_42/full/best.pt" --split test --output "$reports/video.json"
+python -B -m A3.train_msrvtt_e2e evaluate --checkpoint "$baseline/M2-TEXT/seed_42/full/best.pt" --split test --output "$reports/text.json"
+python -B -m A3.train_msrvtt_e2e evaluate --checkpoint "$clip/best.pt" --split test --output "$reports/clip.json"
+```
+
+For independent training runs, choose a fresh output root. The two unimodal models share the saved 30-epoch schedule. Text-only training counts the canonical caption toward its four-caption limit. For CLIP, point `$weights` to the local `openai/clip-vit-base-patch32` snapshot at revision `3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268`, including `pytorch_model.bin`, tokenizer files and preprocessing configuration.
+
+```powershell
+$data = 'output/a3/msrvtt'
+$repeat = "$data/m2_repeat_train"
+$weights = "$data/clip_validation_probe/weights"
+$baselineArgs = @('--output-root', $repeat, '--device', 'cuda', '--seed', '42',
+    '--epochs', '30', '--min-epochs', '10', '--patience', '5', '--batch-size', '32',
+    '--workers', '3', '--checkpointing', '--cnn-frame-chunk', '64', '--save-every', '32',
+    '--save-epoch-checkpoints')
+python -B -m A3.train_msrvtt_e2e train --experiment M2-VIDEO @baselineArgs
+python -B -m A3.train_msrvtt_e2e train --experiment M2-TEXT --canonical-counts-toward-limit @baselineArgs
+python -B -m A3.train_msrvtt_e2e train --experiment CLIP-B32-FULL --output-root $repeat --clip-weights $weights --device cuda
+```
+
+Each run saves `best.pt` and `last.pt` under `<output-root>/<experiment>/seed_42/full/`. Validation Recall@1 selects the best checkpoint, with ties going to the earliest epoch. CLIP includes its zero-shot checkpoint at epoch 0. To resume an interrupted run, use its original code, arguments and `--resume`.
+
+## Earlier experiments and attention ablations
+
+The frozen-feature experiments, B-series controls and attention analysis are recorded in the [experiment log](../experiment_log.md). B0 uses `extract_msrvtt_features.py` and `train_msrvtt_baselines.py`. The B1–B9 runs use `train_msrvtt_e2e.py`. To reproduce the paired B8/B9 qualitative analysis, evaluate both checkpoints with `--split val --examples` and pass their evaluation JSONs to `python -m A3.analyze_msrvtt_e2e` using its `--comparison` option.
+
+| Preset | Seed-42 comparison |
+| --- | --- |
+| B0 | Original frozen experiments in `baseline_full`. |
+| B1 | Frozen linear heads with deterministic rotation of one caption per clip. |
+| B2 | B1 with four captions per clip and ID-aligned multi-positive targets. |
+| B3 | B2 with nonlinear MLP heads. |
+| B4 | B3 with a longer training horizon and the same constant LR. |
+| FROZEN-MATCH | Frozen encoders on raw inputs with the B6 architecture and schedule. Match B6 runtime flags for a controlled comparison. |
+| B5 / B6 | Partial / full fine-tuning using raw video and caption tokens. Match batch size, head, schedule, preprocessing and precision. |
+| B7 | B6 with sixteen frames. Match the smaller feasible batch size in an eight-frame control if memory requires it. |
+| B8 / B9 | Learned caption-conditioned attention / uniform weighting. Use the same frames, precision and training budget. |
+
+Use `--captions 1` for one rotating caption per clip or `--captions 0` for all
+captions in each epoch. `--progressive 1 2` freezes the encoders in epoch one,
+fine-tunes selected blocks in the next two epochs and fully unfreezes afterward.
+`--checkpointing` recomputes activations during backpropagation and fixes CNN
+BatchNorm running statistics for that run. `--cnn-frame-chunk` bounds the frames
+passed to the CNN at once while keeping the full physical batch in the loss.
+With AMP enabled, the default uses FP32 CNN arithmetic and FP16 autocast in the
+Transformer and heads. The full-FP16 CNN path produced nonfinite outputs on this
+GTX 1660 SUPER. `--frame-cache` stores sampled RGB frames as uint8 arrays.
+`--cached-features` is available in frozen mode. Accumulation combines optimizer
+gradients across physical batches. Negatives are drawn within each physical batch.
+
+## Archived PairDX proposal
+
+The earlier PairDX proposal explored six-class medical image–caption classification. Its editable source and PDF are archived here. To rebuild the PDF on Windows with Arial installed, run the following commands from the repository root. [Proposal source](proposal.md) · [Proposal PDF](G09_A3_M1_Proposal.pdf)
+
+```powershell
+python -m pip install reportlab
+python A3/build_proposal.py
+```

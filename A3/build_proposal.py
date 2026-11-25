@@ -1,22 +1,24 @@
-"""Build the M1 PDF and assignment page from the editable proposal. No run logs."""
+"""Build the archived PairDX proposal PDF from its Markdown source."""
 
+import re
 from html import escape
 from pathlib import Path
-import re
 
-from markdown_it import MarkdownIt
 from reportlab.lib import colors
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (
-    PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle,
+    PageBreak,
+    Paragraph,
+    SimpleDocTemplate,
+    Spacer,
+    Table,
+    TableStyle,
 )
 
-
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent
 PDF = HERE / "G09_A3_M1_Proposal.pdf"
 SOURCE = HERE / "proposal.md"
 
@@ -122,56 +124,5 @@ def build_pdf(source):
     doc.build(story, onFirstPage=page, onLaterPages=page)
 
 
-def build_page(source):
-    rendered = MarkdownIt("commonmark").enable("table").render(source)
-    rendered = rendered.replace("<!-- pagebreak -->", "")
-    html = '''<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Assignment 3 M1 - PairDX | CO3133</title>
-  <link rel="stylesheet" href="style.css?v=2" />
-  <style>
-    .proposal-links { padding: 14px 18px; background: #eef3f7; border-left: 3px solid #1a4b8c; }
-    .proposal table { width: 100%; border-collapse: collapse; font-size: .9rem; margin: 16px 0; }
-    .proposal th, .proposal td { padding: 8px; border-bottom: 1px solid #d9d4ca; text-align: left; vertical-align: top; }
-    .proposal th { background: #f1ebdf; }
-    .proposal h2 { margin-top: 32px; }
-    .proposal code { overflow-wrap: anywhere; font-size: .88em; }
-    .proposal a { overflow-wrap: anywhere; }
-    .proposal { overflow-wrap: break-word; }
-    @media (max-width: 600px) {
-      .page { margin: 0; padding: 24px 16px; }
-      .proposal table { font-size: .75rem; }
-      .proposal th, .proposal td { padding: 5px 4px; }
-    }
-  </style>
-</head>
-<body>
-  <main class="page">
-    <p class="back"><a href="index.html">&larr; Back to group page</a></p>
-    <p class="proposal-links"><a href="A3/G09_A3_M1_Proposal.pdf">Download M1 proposal PDF</a> &middot;
-      <a href="A3/proposal.md">Editable proposal</a> &middot;
-      <a href="A3/README.md">Source files and rebuild instructions</a></p>
-    <article class="proposal">
-CONTENT
-    </article>
-    <section>
-      <h2>Experiment and final-deliverable status</h2>
-      <p>No main experiments have been run for M1. Quantitative model results, comparison,
-      error examples and checkpoints are planned for M2/M3 after dataset approval.
-      The final report, slides and YouTube presentation are planned for M3.</p>
-    </section>
-    <footer><p>Last updated: 18 November 2026</p></footer>
-  </main>
-</body>
-</html>
-'''.replace("CONTENT", rendered)
-    (ROOT / "assignment3.html").write_text(html, encoding="utf-8")
-
-
 if __name__ == "__main__":
-    source = SOURCE.read_text(encoding="utf-8")
-    build_pdf(source)
-    build_page(source)
+    build_pdf(SOURCE.read_text(encoding="utf-8"))

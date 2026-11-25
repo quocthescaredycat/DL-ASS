@@ -16,6 +16,23 @@
       .page { margin: 16px; padding: 24px 16px 32px; }
       header h1 { font-size: 1.7rem; }
     }
+
+    #m2-title {
+      margin: 0 0 6px;
+      padding: 0;
+      border: 0;
+      font: 800 1.7rem/1.15 'Playfair Display', Georgia, serif;
+      color: #1a1a1a;
+    }
+    #m2 h3 { font-size: 1.1rem; margin-bottom: 10px; padding-bottom: 6px; border-bottom: 1px solid #ddd; }
+    #m2 .table-scroll { margin: 12px 0 16px; container-type: inline-size; }
+    #m2 caption { inline-size: 100cqi; }
+    #m2 .metrics { min-width: 530px; }
+    #m2 .metrics td, #m2 .metrics thead th, #m2 .counts td { text-align: right; white-space: nowrap; }
+    #m2 .metrics thead th:first-child { text-align: left; }
+    #m2 .metrics tbody + tbody tr:first-child > * { border-top: 1px solid #ccc; }
+    #m2 .selected { background: #edf3fa; }
+    #m2 summary { cursor: pointer; color: #1a4b8c; font-weight: 600; }
   </style>
 </head>
 <body>
@@ -27,6 +44,7 @@
       <p class="sub">Group G-09 &middot; CC01 &middot; M1 Dataset Proposal</p>
       <p>Multimodal Deep Learning: retrieving short videos from English captions using the MSR-VTT-10K dataset.</p>
       <p><a href="#dataset">Dataset and preliminary EDA</a> &middot; <a href="#models">Planned models</a> &middot; <a href="#protocol">Evaluation plan</a></p>
+      <p><a href="#m2">Jump to the Milestone 2 Draft &darr;</a></p>
     </header>
 
     <section>
@@ -149,5 +167,112 @@
       <p>Last updated: <time datetime="2026-11-18">18 November 2026</time> &middot; M1 dataset proposal &middot; Due 23:59 GMT+7.</p>
     </footer>
   </div>
+
+  <section id="m2" class="page" aria-labelledby="m2-title">
+    <header class="assignment-header">
+      <h2 id="m2-title">Milestone 2 Draft &mdash; Baseline Results</h2>
+      <p>We rank short videos from English caption queries using MSR-VTT-10K. This draft reports the video-only and text-only baselines and a simple late-fusion baseline.</p>
+      <nav aria-label="On this page">
+        <a href="#results">Results</a> &middot; <a href="#m2-dataset">Dataset and EDA</a> &middot; <a href="#m2-models">Models and training</a> &middot; <a href="#m2-protocol">Evaluation protocol</a>
+      </nav>
+    </header>
+
+    <section id="results">
+      <h3>M2 quantitative results</h3>
+      <p>Fine-tuned CLIP ViT-B/32 with uniform frame pooling ranks the annotated video first for <strong>28.617%</strong> of held-out caption queries. The two unimodal baselines use their own matching tasks.</p>
+      <div class="table-scroll" role="region" aria-label="M2 test results" tabindex="0">
+        <table class="metrics">
+          <caption>Held-out retrieval with 2,990 candidates per task. Recall values are percentages.</caption>
+          <thead>
+            <tr><th scope="col">Model</th><th scope="col">Queries</th><th scope="col">R@1</th><th scope="col">R@5</th><th scope="col">R@10</th><th scope="col">Median rank</th></tr>
+          </thead>
+          <tbody>
+            <tr id="result-video"><th scope="row">Video-only · ResNet-18</th><td>2,990</td><td>60.635%</td><td>77.826%</td><td>82.441%</td><td>1</td></tr>
+            <tr id="result-text"><th scope="row">Text-only · MiniLM</th><td>52,554</td><td>15.466%</td><td>31.796%</td><td>41.169%</td><td>19</td></tr>
+            <tr id="result-clip" class="selected"><th scope="row">Simple fusion · fine-tuned CLIP</th><td>55,544</td><td><strong>28.617%</strong></td><td>53.370%</td><td>63.758%</td><td>5</td></tr>
+          </tbody>
+          <tbody>
+            <tr id="result-original"><th scope="row">Reference · ResNet-18 + MiniLM</th><td>55,544</td><td>4.433%</td><td>15.375%</td><td>24.031%</td><td>42</td></tr>
+            <tr id="result-zero"><th scope="row">Reference · zero-shot CLIP</th><td>55,544</td><td>21.052%</td><td>41.164%</td><td>50.528%</td><td>10</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h4>Why the baselines score differently</h4>
+      <p>Video-only scored <strong>60.635% Recall@1</strong> on segment matching, CLIP scored <strong>28.617%</strong> on caption-to-video retrieval, and text-only scored <strong>15.466%</strong> on alternate-caption matching. All three galleries have 2,990 candidates. The tasks differ in what the query reveals about its target. Segments from the same clip can share people, backgrounds and camera style. A caption may describe only a brief action or a detail that also appears in other clips. Two captions for the same clip can focus on different details, making the canonical caption harder to identify.</p>
+      <ul>
+        <li><strong>Ambiguous descriptions.</strong> In the test split, 1,464 distinct captions shared their wording across multiple clips after normalizing case and spaces. These groups account for 5,440 of 55,544 queries (9.79%). For example, 116 clips share the caption &ldquo;a person is playing a video game.&rdquo; Evaluation gives credit for the single annotated clip assigned to each query.</li>
+        <li><strong>Evidence missing from sampled frames.</strong> The video mirror has no audio, and averaging eight frames can dilute brief actions. In an earlier held-out evaluation, two multimodal checkpoints ranked the correct clip for &ldquo;a man catches a snake&rdquo; at 958 and 454. The sampled frames showed a person outdoors and later a tape measure beside the animal, with the catching motion hard to see. This example illustrates a limitation of the sampled input.</li>
+      </ul>
+      <p>The direct caption-to-video comparison uses the same 55,544 queries and the same candidate videos. Fine-tuning CLIP raised Recall@1 by <strong>7.565 percentage points</strong> over zero-shot CLIP and improved median rank from 10 to 5. The gap against ResNet-18 + MiniLM also reflects differences in encoder architecture, pretraining, preprocessing and training settings.</p>
+    </section>
+
+    <section id="m2-dataset">
+      <h3>Dataset and exploratory analysis</h3>
+      <p>MSR-VTT-10K v1.0 provides web video clips with human-written English descriptions linked by <code>video_id</code>. We used a 2.19 GB MP4 archive and the original v1.0 split annotations. The video mirror lists no dataset license, and the original usage terms are unverified. [<a href="https://www.microsoft.com/en-us/research/publication/msr-vtt-a-large-video-description-dataset-for-bridging-video-and-language/">Dataset paper</a>] [<a href="https://huggingface.co/datasets/friedrichor/MSR-VTT/tree/c1af215a96934854f42683c19c51391aaee6f962">Video mirror</a>] [<a href="https://huggingface.co/datasets/AlexZigma/msr-vtt/tree/07e51da7557bc01590bb841e6ea3fb5526efabdf/data">Split annotation mirror</a>]</p>
+      <div class="table-scroll" role="region" aria-label="MSR-VTT split counts" tabindex="0">
+        <table class="counts">
+          <caption>Original and retained clips and clip&ndash;caption pairs.</caption>
+          <thead>
+            <tr><th scope="col">Split</th><th scope="col">Original clips</th><th scope="col">Original pairs</th><th scope="col">Retained clips</th><th scope="col">Retained pairs</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Train</th><td>6,513</td><td>130,260</td><td>6,512</td><td>120,583</td></tr>
+            <tr><th scope="row">Validation</th><td>497</td><td>9,940</td><td>497</td><td>9,210</td></tr>
+            <tr><th scope="row">Test</th><td>2,990</td><td>59,800</td><td>2,990</td><td>55,544</td></tr>
+            <tr><th scope="row">Total</th><td>10,000</td><td>200,000</td><td><strong>9,999</strong></td><td><strong>185,337</strong></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <ul>
+        <li><strong>Alignment and cleaning.</strong> All 10,000 MP4s decoded, and every caption joined its annotated clip. We removed one duplicate training clip and its 20 captions, plus 14,643 repeated captions within clips after normalizing case and whitespace.</li>
+        <li><strong>Split and leakage checks.</strong> We kept the original train, validation and test split after cleaning. Original source video was the grouping unit. The audit found zero shared source IDs, clip IDs or exact decoded-frame duplicates across retained splits.</li>
+        <li><strong>Distribution.</strong> All 20 categories appear in each split. The largest and smallest categories account for 11.1% and 1.6% of retained clips. Clips last 10&ndash;30 seconds, with a 13-second median, and have 11&ndash;20 captions each. The median caption has 9 words.</li>
+        <li><strong>Pair quality.</strong> A review of 100 sampled pairs across the 20 categories flagged a likely mismatch between a dermatology clip and a reality TV caption. The review recorded individual flags. The mirror supplies 298 &times; 224 RGB frames at 3 FPS without audio.</li>
+      </ul>
+    </section>
+
+    <section id="m2-models">
+      <h3>Models and training</h3>
+      <ul>
+        <li><strong>Video-only (modality A).</strong> ImageNet-pretrained ResNet-18 encodes eight uniformly sampled RGB frames. The first four and last four frames form two non-overlapping segments. We mean-pool frame features within each segment and use a shared 256-dimensional projection to rank matching segments by cosine similarity.</li>
+        <li><strong>Text-only (modality B).</strong> Pretrained all-MiniLM-L6-v2 encodes the caption tokens. Masked mean pooling and a shared 256-dimensional projection produce caption embeddings. The query is an alternate caption, and the target is the lowest-sentence-ID caption for that clip.</li>
+        <li><strong>Simple late fusion.</strong> CLIP ViT-B/32 encodes eight 224 &times; 224 RGB frames separately and tokenizes each caption to at most 77 tokens. We uniformly average the normalized 512-dimensional frame embeddings, normalize the video vector and score it against the caption by cosine similarity. The ResNet-18 + MiniLM reference also uses uniform frame pooling and late cosine scoring, with separate 256-dimensional projection heads. [<a href="https://proceedings.mlr.press/v139/radford21a.html">CLIP paper</a>] [<a href="https://huggingface.co/openai/clip-vit-base-patch32/tree/3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268">Pretrained CLIP weights</a>]</li>
+      </ul>
+      <p>We fine-tuned the encoder weights and projections in each trained run with seed 42. The bidirectional contrastive loss uses matching clip IDs as positives and other clips in the batch as negatives. The text-only and multimodal models use multiple captions per clip. We used PyTorch, Torchvision and Hugging Face Transformers for the model components and implemented clip sampling, grouping, frame pooling, contrastive targets and retrieval evaluation.</p>
+      <details>
+        <summary>Training settings and selected checkpoints</summary>
+        <p>All runs used AdamW, 5% warmup and cosine decay on a GTX 1660 SUPER with 6 GB VRAM. The ResNet-18 and MiniLM runs used batch size 32, encoder learning rate 10<sup>&minus;5</sup> and projection learning rate 10<sup>&minus;3</sup>. They had a 30-epoch cap and early stopping after at least ten epochs and five epochs without better validation Recall@1. CLIP used FP32, batch size 24, encoder learning rate 10<sup>&minus;6</sup> and projection and logit-scale learning rate 10<sup>&minus;5</sup> over five epochs. Text and multimodal runs used up to four captions per clip each epoch.</p>
+        <div class="table-scroll" role="region" aria-label="Selected checkpoints and training cost" tabindex="0">
+          <table class="metrics">
+            <caption>Training cost for completed runs and validation Recall@1 at the selected epoch.</caption>
+            <thead><tr><th scope="col">Run</th><th scope="col">Epoch</th><th scope="col">Val. R@1</th><th scope="col">Training min</th><th scope="col">Peak GiB</th></tr></thead>
+            <tbody>
+              <tr id="checkpoint-video"><th scope="row">Video-only</th><td>10</td><td>70.624%</td><td>67.59</td><td>2.33</td></tr>
+              <tr id="checkpoint-text"><th scope="row">Text-only</th><td>13</td><td>28.750%</td><td>47.98</td><td>0.81</td></tr>
+              <tr id="checkpoint-original"><th scope="row">ResNet-18 + MiniLM</th><td>9</td><td>16.048%</td><td>99.05</td><td>2.59</td></tr>
+              <tr id="checkpoint-clip"><th scope="row">Fine-tuned CLIP</th><td>4</td><td>47.068%</td><td>60.65</td><td>3.73</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Peak memory is PyTorch reserved GPU memory. Fine-tuned CLIP has 151.3 million trainable parameters, compared with 35.2 million for the ResNet-18 + MiniLM reference.</p>
+      </details>
+    </section>
+
+    <section id="m2-protocol">
+      <h3>Evaluation protocol and limitations</h3>
+      <p>We chose each trained checkpoint by the highest full-gallery validation Recall@1, using the earliest epoch for ties, then evaluated on the held-out test split. Each task used 497 validation candidates and 2,990 test candidates. Video-only queries retrieve a segment, text-only queries retrieve a canonical caption, and caption-to-video queries retrieve the annotated clip from the full video gallery. Compare recall within the same query and gallery protocol.</p>
+      <p>Recall@K is the percentage of queries whose annotated target is ranked among the first K candidates. Median rank is the median position of the annotated target, with lower values indicating better retrieval. On 2,990 candidates, uniform random ranking has expected Recall@1/5/10 of 0.033% / 0.167% / 0.334% and median rank 1,495.5.</p>
+      <p>These results describe single-seed runs on the retained split.</p>
+      <details>
+        <summary>Reproduction records</summary>
+        <p>The local experiment log records the six split manifest hashes and the selected checkpoints. Under <code>output/a3/msrvtt/</code>, the audit is in <code>dataset_audit.json</code>, the original three seed-42 test evaluations are in <code>retrain_seed42_30ep/m2_results.json</code>, and the CLIP evaluations are in <code>clip_full_seed42/comparison.json</code>.</p>
+        <p><a href="https://github.com/quocthescaredycat/DL-ASS">Project repository</a></p>
+      </details>
+    </section>
+
+    <footer>
+      <p>M2 Draft &middot; Due <time datetime="2026-11-25T23:59:00+07:00">25 November 2026 at 23:59 GMT+7</time></p>
+    </footer>
+  </section>
 </body>
 </html>

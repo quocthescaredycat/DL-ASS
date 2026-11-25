@@ -1,3 +1,4 @@
 # Local exports and scratch copies; keep editable report sources under A1/.
 /output/
 /tmp/
+/A3/**/__pycache__/

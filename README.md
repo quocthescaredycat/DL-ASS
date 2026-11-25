@@ -12,8 +12,9 @@ for the shared data pipeline, training loop, and model guides.
 Assignment 2's notebook-first full-waveform preparation, training, saved-run
 metadata and evaluation instructions are in [A2/README.md](A2/README.md).
 
-Assignment 3's PairDX dataset proposal for M1, submission PDF and rebuild
-instructions are in [A3/README.md](A3/README.md).
+Assignment 3 uses MSR-VTT for video–text retrieval. The M2 draft reports two
+unimodal baselines and simple fusion. [M2 results](assignment3.html#m2) ·
+[Setup and reproduction commands](A3/README.md)
 
 ```
 index.html          shared landing page (institution, course, group, AI disclosure)
