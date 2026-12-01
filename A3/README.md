@@ -70,6 +70,20 @@ python -B -m A3.train_msrvtt_e2e train --experiment CLIP-B32-FULL --output-root 
 
 Each run saves `best.pt` and `last.pt` under `<output-root>/<experiment>/seed_42/full/`. Validation Recall@1 selects the best checkpoint, with ties going to the earliest epoch. CLIP includes its zero-shot checkpoint at epoch 0. To resume an interrupted run, use its original code, arguments and `--resume`.
 
+## ViT-B/16 on GPU 1
+
+Use the `codex/a3-a6000-b16` branch in a separate checkout from the ViT-B/32 branch.
+
+```bash
+git clone --branch codex/a3-a6000-b16 https://github.com/quocthescaredycat/DL-ASS.git DL-ASS-B16 && cd DL-ASS-B16 && bash A3/run_a6000_b16.sh
+```
+
+The default physical GPU index is 1. On the same GPU, run after the existing B/32 job has freed its VRAM. The runner verifies the six existing MSR-VTT manifests and uses the pinned native OpenAI ViT-B/16 snapshot. It profiles physical batches of 32, 64 and 128 with 8 and 16 frames, does 50 optimizer steps per viable pilot after a two-step screen, and benchmarks the cached RGB loader. It prefers a viable 16-frame recipe and enables activation checkpointing if the 16-frame candidates require it. It maintains full video coverage through the final training batch.
+
+The runner evaluates eight-frame zero-shot B/16 for the backbone comparison and a second zero-shot configuration if training uses 16 frames. Mean and residual fusion both start from native pretrained B/16 weights and use the same profiled recipe. Both have a 15-epoch cap, five-epoch minimum and four-epoch validation patience. Actual stopping epochs can differ. All tests use the full 55,544-caption, 2,990-clip gallery. Cross-generation fine-tuned comparisons measure the combined system changes.
+
+Allow about 60 GB free for the sources, runtime, RGB caches and checkpoints in a fresh checkout. Rerun `bash A3/run_a6000_b16.sh` from that checkout with the original settings to resume. Optional overrides include `A3_B16_WORKERS=8`, `A3_B16_PROFILE_STEPS=100` and `A3_B16_SEED=43`. Worker count remains subject to available CPU and shared memory. Results are saved under `output/a3/msrvtt/m3_clip_a6000_b16/seed_42/` by default. Read `hardware_profile.json`, `ablation_summary.json`, `paired_ranks.csv` and each arm's checkpoint and epoch logs.
+
 ## Earlier experiments and attention ablations
 
 The frozen-feature experiments, B-series controls and attention analysis are recorded in the [experiment log](../experiment_log.md). B0 uses `extract_msrvtt_features.py` and `train_msrvtt_baselines.py`. The B1–B9 runs use `train_msrvtt_e2e.py`. To reproduce the paired B8/B9 qualitative analysis, evaluate both checkpoints with `--split val --examples` and pass their evaluation JSONs to `python -m A3.analyze_msrvtt_e2e` using its `--comparison` option.

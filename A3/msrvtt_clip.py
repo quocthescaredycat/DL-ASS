@@ -1,4 +1,4 @@
-"""Eight-frame retrieval with the original CLIP encoders and projections."""
+"""Video retrieval with OpenAI CLIP encoders and projections."""
 
 import math
 
@@ -12,6 +12,9 @@ CLIP_MODEL = "openai/clip-vit-base-patch32"
 CLIP_REVISION = "3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268"
 CLIP_WEIGHTS_SHA256 = "a63082132ba4f97a80bea76823f544493bffa8082296d62d71581a4feff1576f"
 CLIP_TEXT_LIMIT = 77
+CLIP_B16_MODEL = "openai/clip-vit-base-patch16"
+CLIP_B16_REVISION = "57c216476eefef5ab752ec549e440a49ae4ae5f3"
+CLIP_B16_WEIGHTS_SHA256 = "ec89c7b09c749a60aae3c9cd910516f24b58214a7df060b48962d14c469cfbf0"
 
 
 class CLIPRetrieval(nn.Module):
@@ -30,7 +33,18 @@ class CLIPRetrieval(nn.Module):
             self.frame_gate = nn.Parameter(torch.zeros(()))
             self.frame_log_sharpness = nn.Parameter(torch.tensor(math.log(8.0)))
         source = config["clip_weights"]["path"]
-        if pretrained:
+        if config["clip_weights"]["model"] == CLIP_B16_MODEL:
+            architecture = CLIPConfig.from_pretrained(source, local_files_only=True)
+            if (architecture.vision_config.patch_size, architecture.vision_config.image_size,
+                    architecture.projection_dim, architecture.text_config.max_position_embeddings) != (16, 224, 512, 77):
+                raise ValueError("Unexpected ViT-B/16 CLIP architecture")
+            if pretrained:
+                self.clip = CLIPModel.from_pretrained(source, config=architecture, local_files_only=True,
+                                                      attn_implementation="sdpa")
+            else:
+                architecture._attn_implementation = "sdpa"
+                self.clip = CLIPModel(architecture)
+        elif pretrained:
             self.clip = CLIPModel.from_pretrained(source, local_files_only=True)
         else:
             self.clip = CLIPModel(CLIPConfig.from_pretrained(source, local_files_only=True))

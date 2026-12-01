@@ -15,7 +15,7 @@ from .train_msrvtt_baselines import save_json
 CANDIDATE_BATCHES = (8, 16, 24, 32, 48, 64, 96, 128, 192, 256)
 
 
-def measure(model, optimizer, config, device, size):
+def measure(model, optimizer, config, device, size, steps=2):
     frames, captions = config["frames"], config["captions"]
     videos = torch.arange(size, device=device)
     batch = {
@@ -28,7 +28,7 @@ def measure(model, optimizer, config, device, size):
     batch["input_ids"][:, 0] = 49406
     batch["input_ids"][:, -1] = 49407
     timings = []
-    for _ in range(2):
+    for step in range(steps):
         torch.cuda.synchronize(device)
         start = time.perf_counter()
         _, _, loss = forward_batch(model, batch, device, config, PhaseTimes(device))
@@ -37,10 +37,12 @@ def measure(model, optimizer, config, device, size):
         optimizer.step()
         optimizer.zero_grad(set_to_none=True)
         torch.cuda.synchronize(device)
-        timings.append(time.perf_counter() - start)
+        if step:
+            timings.append(time.perf_counter() - start)
         del loss
     return {"batch_size": size, "peak_reserved_bytes": torch.cuda.max_memory_reserved(device),
-            "clips_per_second": size / timings[-1]}
+            "peak_allocated_bytes": torch.cuda.max_memory_allocated(device),
+            "clips_per_second": size * len(timings) / sum(timings)}
 
 
 def probe(config):
