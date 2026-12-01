@@ -62,6 +62,8 @@ PRESETS = {
         "save_epoch_checkpoints": True, "save_every": 64, "checkpointing": True, "amp": False,
     },
 }
+for fusion in ("mean", "learned"):
+    PRESETS[f"M3-CLIP-{fusion}"] = PRESETS["CLIP-B32-FULL"]
 
 
 class PhaseTimes:
@@ -114,8 +116,11 @@ def build_optimizer(model, config, batches):
         if model.logit_scale is not None:
             no_decay.add(id(model.logit_scale))
     groups = []
-    for role, lr in (("cnn", config["cnn_lr"]), ("transformer", config["text_lr"]),
-                     ("projection", config["projection_lr"])):
+    rates = {"cnn": config["cnn_lr"], "transformer": config["text_lr"],
+             "projection": config["projection_lr"]}
+    if "fusion" in roles:
+        rates["fusion"] = config["clip_fusion_lr"]
+    for role, lr in rates.items():
         params = [param for param in roles[role] if param.requires_grad or config["progressive"]]
         decay_params = [parameter for parameter in params if id(parameter) not in no_decay]
         no_decay_params = [parameter for parameter in params if id(parameter) in no_decay]
@@ -209,9 +214,10 @@ def measured_gpu_samples(directory):
         return None
     stream = (directory / "gpu.csv").open("a", encoding="utf-8")
     try:
-        # This is whole-device utilization under WDDM, including desktop applications.
+        # Whole-device statistics also include other applications on the selected card.
+        gpu = os.environ.get("A3_NVIDIA_GPU")
         return subprocess.Popen([name, "--query-gpu=timestamp,utilization.gpu,memory.used,power.draw",
-                                 "--format=csv,noheader,nounits", "-l", "2"],
+                                 "--format=csv,noheader,nounits", "-l", "2", *(["-i", gpu] if gpu else [])],
                                 stdout=stream, stderr=subprocess.DEVNULL,
                                 creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
     finally:
@@ -429,6 +435,8 @@ def protocol(config):
     from .train_msrvtt_baselines import PROTOCOLS
 
     if config.get("clip_weights"):
+        if config.get("clip_fusion") == "learned":
+            return "All captions to full B0 gallery; eight uniform CLIP frames, caption-conditioned residual frame scores"
         return "All captions to full B0 gallery; eight uniform CLIP frames, mean of unit embeddings, cosine ranking"
     task = config["model"]
     if task == "video-only":
@@ -524,7 +532,22 @@ def train(config, directory, manifests, hashes, resume=False):
     has_recovery = resume and (
         (directory / "last.pt").exists() or (directory / "best.pt").exists()
         or any((directory / "checkpoints").glob("epoch_*.pt")))
-    model = build_model(config, pretrained=not has_recovery).to(device)
+    initialization = config.get("clip_init")
+    model = build_model(config, pretrained=not (has_recovery or initialization))
+    if initialization and not has_recovery:
+        source = Path(initialization["path"])
+        if sha256(source) != initialization["sha256"]:
+            raise ValueError("CLIP initialization checkpoint changed")
+        warm_start = torch.load(source, map_location="cpu", weights_only=True)
+        previous = warm_start["config"]
+        if (previous.get("manifest_sha256") != hashes
+                or previous.get("clip_weights", {}).get("input_sha256") != config["clip_weights"]["input_sha256"]
+                or previous.get("clip_fusion", "mean") != "mean"
+                or previous.get("frames") != config["frames"]):
+            raise ValueError("Expected a mean CLIP checkpoint with the same manifests, weights and frame count")
+        model.clip.load_state_dict({key.removeprefix("clip."): value for key, value in warm_start["model"].items()})
+        del warm_start
+    model.to(device)
     optimizer, scheduler = build_optimizer(model, config, len(loader))
     scaler = torch.amp.GradScaler(device.type, enabled=config["amp"], init_scale=1024)
     save_json(directory / "dataset.json", {"manifests": hashes, "training_tokens": data.token_info,
@@ -758,6 +781,9 @@ def training_options(parser, defaults=None):
     parser.add_argument("--init-frozen-projections", type=Path, help="Warm-start from a frozen B0 text-only or multimodal checkpoint")
     parser.add_argument("--extend-from", type=Path, help="Continue a completed run with a fresh LR schedule")
     parser.add_argument("--clip-weights", type=Path, help="Use the verified local OpenAI CLIP ViT-B/32 snapshot")
+    parser.add_argument("--clip-init", type=Path, help="Initialize both encoders from a mean CLIP checkpoint")
+    parser.add_argument("--clip-fusion", choices=("mean", "learned"), default="mean")
+    parser.add_argument("--clip-fusion-lr", type=float, default=0.01)
     parser.add_argument("--epochs", type=int, default=30)
     parser.add_argument("--patience", type=int, default=7)
     parser.add_argument("--min-epochs", type=int, default=1)
@@ -805,7 +831,8 @@ def training_options(parser, defaults=None):
 
 def prepare_config(args):
     config = vars(args).copy()
-    for key in ("command", "resume", "init_frozen_projections", "extend_from", "clip_weights"):
+    for key in ("command", "resume", "init_frozen_projections", "extend_from", "clip_weights",
+                "clip_init", "clip_fusion", "clip_fusion_lr"):
         config.pop(key, None)
     config["root"] = str(args.root.resolve())
     if args.output_root is None:
@@ -815,6 +842,8 @@ def prepare_config(args):
         raise ValueError("Experiment name must be a single alphanumeric directory name")
     if args.experiment == "CLIP-B32-FULL" and args.clip_weights is None:
         raise ValueError("The CLIP-B32-FULL preset requires --clip-weights")
+    if (args.clip_init or args.clip_fusion == "learned") and not args.clip_weights:
+        raise ValueError("CLIP initialization and learned fusion require --clip-weights")
     if args.clip_weights:
         if (args.model != "multimodal" or args.mode != "full" or args.frames != 8 or args.image_size != 224
                 or args.progressive or args.cached_features or args.init_frozen_projections or args.extend_from
@@ -832,6 +861,14 @@ def prepare_config(args):
                                   "sha256": digest, "input_sha256": {name: sha256(path / name) for name in inputs}}
         config["eval_amp"] = False
         config["training_frame_cache"] = str(Path(config["output_root"]) / "train_rgb")
+        if args.clip_init:
+            source = args.clip_init.resolve(strict=True)
+            config["clip_init"] = {"path": str(source), "sha256": sha256(source)}
+        if args.clip_fusion == "learned":
+            if not math.isfinite(args.clip_fusion_lr) or args.clip_fusion_lr <= 0:
+                raise ValueError("CLIP fusion learning rate must be positive and finite")
+            config["clip_fusion"] = args.clip_fusion
+            config["clip_fusion_lr"] = args.clip_fusion_lr
     if args.cached_features and (args.mode != "frozen" or args.frames != 8 or args.image_size != 224 or args.progressive):
         raise ValueError("The B0 embedding cache requires frozen mode, eight frames and a 224px crop")
     if args.cached_features and (args.stratified_train_frames or args.clip_augmentation or args.max_text_length != TEXT_LIMIT):

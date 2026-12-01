@@ -24,6 +24,11 @@ class CLIPRetrieval(nn.Module):
 
         self.frame_chunk = config["cnn_frame_chunk"]
         self.stage = config["mode"]
+        self.uniform = config.get("clip_fusion", "mean") == "mean"
+        self.attention = not self.uniform
+        if self.attention:
+            self.frame_gate = nn.Parameter(torch.zeros(()))
+            self.frame_log_sharpness = nn.Parameter(torch.tensor(math.log(8.0)))
         source = config["clip_weights"]["path"]
         if pretrained:
             self.clip = CLIPModel.from_pretrained(source, local_files_only=True)
@@ -56,7 +61,7 @@ class CLIPRetrieval(nn.Module):
         chunks = pixels.split(self.frame_chunk) if self.frame_chunk else (pixels,)
         features = torch.cat([self.clip.get_image_features(pixel_values=chunk) for chunk in chunks])
         frames = F.normalize(features.float(), dim=-1).reshape(*batch["video"].shape[:2], -1)
-        return F.normalize(frames.mean(dim=1), dim=-1)
+        return frames if self.attention else F.normalize(frames.mean(dim=1), dim=-1)
 
     def encode_text(self, batch):
         features = self.clip.get_text_features(input_ids=batch["input_ids"], attention_mask=batch["attention_mask"])
@@ -64,7 +69,22 @@ class CLIPRetrieval(nn.Module):
 
     def score(self, video, text):
         with torch.autocast(video.device.type, enabled=False):
+            if self.attention:
+                mean = F.normalize(video.mean(dim=1), dim=-1)
+                baseline = (text.float() @ mean.T).T
+                frame_scores = torch.einsum("vfd,qd->vqf", video, text.float())
+                weights = self.frame_weights(frame_scores)
+                centered = frame_scores - frame_scores.mean(dim=-1, keepdim=True)
+                return baseline + self.frame_gate.tanh() * (weights * centered).sum(dim=-1)
             return (text.float() @ video.float().T).T
+
+    def frame_weights(self, frame_scores):
+        sharpness = self.frame_log_sharpness.clamp(0, math.log(64)).exp()
+        return (frame_scores * sharpness).softmax(dim=-1)
+
+    def paired_frame_weights(self, video, text):
+        scores = (video * text[:, None, :]).sum(dim=-1)
+        return self.frame_weights(scores)
 
     def forward(self, batch):
         video = self.encode_video(batch)
@@ -78,9 +98,12 @@ class CLIPRetrieval(nn.Module):
         return multi_positive_infonce(scores, positives, self.similarity_scale())
 
     def parameters_by_role(self):
-        return {"cnn": list(self.clip.vision_model.parameters()),
-                "transformer": list(self.clip.text_model.parameters()),
-                "projection": [self.clip.visual_projection.weight, self.clip.text_projection.weight, self.logit_scale]}
+        roles = {"cnn": list(self.clip.vision_model.parameters()),
+                 "transformer": list(self.clip.text_model.parameters()),
+                 "projection": [self.clip.visual_projection.weight, self.clip.text_projection.weight, self.logit_scale]}
+        if self.attention:
+            roles["fusion"] = [self.frame_gate, self.frame_log_sharpness]
+        return roles
 
     def probes(self):
         vision, text = self.clip.vision_model, self.clip.text_model

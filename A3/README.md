@@ -14,6 +14,20 @@ The draft reports three seed-42 models on the official test split. Each gallery 
 
 The ResNet-18 + MiniLM reference and zero-shot CLIP use the same caption-to-video task as fine-tuned CLIP. The page gives the measured results and explains which comparisons share the same queries.
 
+## Run the M3 CLIP fusion experiment on the Linux VM
+
+From a fresh checkout of the training branch, run:
+
+```bash
+bash A3/run_a6000.sh
+```
+
+The runner selects physical GPU 1 by UUID and checks that PyTorch can allocate on it. The Linux VM needs an NVIDIA driver compatible with PyTorch's CUDA 12.6 wheel, Bash, Git, curl, `flock`, internet access, and about 65 GiB free in the checkout filesystem. The first run downloads about 7.5 GB of pinned dataset and model assets in addition to the Python/CUDA dependencies. All generated files stay under `output/a3/`.
+
+The runner recreates the M2 mean-pooled CLIP initialization from pinned OpenAI weights, then fine-tunes two branches for three matched epochs from the validation-selected checkpoint. Both use eight frames and seed 42. The learned branch adds a caption-conditioned frame score to the original mean-pooled score. Its initial score matches the control. The two branches select checkpoints on validation Recall@1 before the runner evaluates the full test gallery. If you have copied the original M2 `best.pt` to the VM, set `A3_INIT_CHECKPOINT=/absolute/path/to/best.pt` before the command to use it and skip reconstruction. The checkpoint must match the split and pretrained input hashes.
+
+Rerun the same command with the same settings to resume after interruption. Check `output/a3/msrvtt/m3_clip_a6000/runner.log` for progress. After completion, `ablation_summary.json` reports recall, median rank, paired outcomes and timing. `paired_ranks.csv` gives the rank and top retrieval per caption for both methods. Each branch retains its configuration, checkpoints, learning curves and test ranks under the same directory.
+
 ## Reproduce M2
 
 Run the commands from the repository root. The recorded environment used Python 3.12.10, PyTorch 2.9.1+cu128, Torchvision 0.24.1+cu128, Transformers 4.57.6, PyAV 19.0.2, NumPy 2.5.5, safetensors and Pillow. Point `TORCH_HOME` and `HF_HOME` at your model caches if needed.
