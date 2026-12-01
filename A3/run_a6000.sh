@@ -4,7 +4,8 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
 if [[ ${1:-} == --help ]]; then
     echo 'Usage: bash A3/run_a6000.sh [physical GPU index, default 1]'
-    echo 'Optional: A3_INIT_CHECKPOINT=/path/to/original/best.pt A3_WORKERS=4 A3_BATCH_SIZE=24'
+    echo 'Fine-tunes the existing CLIP ViT-B/32 (eight frames) with a benchmarked BF16 batch.'
+    echo 'Optional: A3_INIT_CHECKPOINT=/path/to/original/best.pt A3_WORKERS=4'
     echo 'Rerun the same command with the same settings to resume.'
     exit 0
 fi
@@ -22,10 +23,9 @@ export PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 
 data="$PWD/output/a3/msrvtt"
 runtime="$PWD/output/a3/a6000_runtime"
-runs="$data/m3_clip_a6000"
+runs="$data/m3_clip_a6000_tuned"
 weights="$runtime/clip-vit-base-patch32"
 workers=${A3_WORKERS:-4}
-batch_size=${A3_BATCH_SIZE:-24}
 export HF_HOME="$runtime/huggingface" UV_CACHE_DIR="$runtime/uv-cache" UV_PYTHON_INSTALL_DIR="$runtime/python"
 export UV_INSTALL_DIR="$runtime/bin" UV_NO_MODIFY_PATH=1
 mkdir -p "$runtime" "$runs" "$weights"
@@ -38,8 +38,8 @@ exec > >(tee -a "$runs/runner.log") 2>&1
 trap 'echo "A3 stopped at script line $LINENO. Rerun the same command to resume." >&2' ERR
 echo "A3 started at $(date -Is), commit $(git rev-parse HEAD), physical GPU $gpu_index ($A3_NVIDIA_GPU)"
 nvidia-smi -i "$A3_NVIDIA_GPU" --query-gpu=name,memory.total,memory.free,driver_version --format=csv
-settings=$(printf 'gpu=%s\nworkers=%s\nbatch_size=%s\ninitial_checkpoint=%s' \
-    "$A3_NVIDIA_GPU" "$workers" "$batch_size" "${A3_INIT_CHECKPOINT:-rebuild}")
+settings=$(printf 'gpu=%s\nworkers=%s\ninitial_checkpoint=%s' \
+    "$A3_NVIDIA_GPU" "$workers" "${A3_INIT_CHECKPOINT:-rebuild}")
 if [[ -f "$runs/settings.txt" && $(<"$runs/settings.txt") != "$settings" ]]; then
     echo 'The existing run uses different settings. Restore the original settings or move its output folder.' >&2
     exit 1
@@ -60,7 +60,7 @@ if [[ ! -f "$runtime/installed" || ! -x "$python" ]]; then
         transformers==4.57.6 safetensors==0.7.0
     touch "$runtime/installed"
 fi
-"$python" -c 'import av, numpy, PIL, torch, torchvision, transformers; assert torch.cuda.device_count() == 1, "Expected one visible CUDA GPU"; print(torch.__version__, torch.cuda.get_device_name(0), torch.cuda.get_device_properties(0).total_memory); print(torch.ones(1, device="cuda").item())'
+"$python" -c 'import av, numpy, PIL, torch, torchvision, transformers; assert torch.cuda.device_count() == 1, "Expected one visible CUDA GPU"; assert torch.cuda.is_bf16_supported(including_emulation=False), "This profile needs native CUDA BF16"; print(torch.__version__, torch.cuda.get_device_name(0), torch.cuda.get_device_properties(0).total_memory); print(torch.ones(1, device="cuda").item())'
 "$uv_bin" pip freeze --python "$python" > "$runs/environment.txt"
 
 download() {
@@ -108,6 +108,17 @@ fi
 "$python" -m A3.audit_msrvtt --root "$data" --stage manifest
 "$python" -m A3.compare_msrvtt_fusion verify-data "$data"
 
+common=(--root "$data" --output-root "$runs" --clip-weights "$weights"
+    --device cuda --amp --amp-dtype bfloat16 --seed 42 --frames 8 --captions 4 --workers "$workers"
+    --cnn-frame-chunk 0 --eval-video-batch 16 --frame-cache "$runs/eval_rgb")
+if [[ ! -s "$runs/gpu_probe.json" ]]; then
+    "$python" -m A3.probe_clip_gpu --experiment M3-CLIP-learned "${common[@]}" --clip-fusion learned \
+        --no-checkpointing --probe-output "$runs/gpu_probe.json"
+fi
+profile=$("$python" -c 'import json, sys; s=json.load(open(sys.argv[1]))["selected"]; print(s["batch_size"], "--checkpointing" if s["checkpointing"] else "--no-checkpointing")' "$runs/gpu_probe.json")
+read -r batch_size checkpoint_flag <<< "$profile"
+echo "CLIP ViT-B/32, eight frames, BF16 training, batch $batch_size, $checkpoint_flag"
+
 train() {
     local name=$1
     shift
@@ -120,9 +131,8 @@ train() {
     if [[ -f "$folder/config.json" ]]; then
         resume=(--resume)
     fi
-    "$python" -m A3.train_msrvtt_e2e train --experiment "$name" --root "$data" --output-root "$runs" \
-        --clip-weights "$weights" --device cuda --seed 42 --batch-size "$batch_size" --workers "$workers" \
-        --captions 4 --cnn-frame-chunk 64 --frame-cache "$runs/eval_rgb" --optimizer-diagnostics \
+    "$python" -m A3.train_msrvtt_e2e train --experiment "$name" "${common[@]}" \
+        --batch-size "$batch_size" "$checkpoint_flag" --optimizer-diagnostics \
         "$@" "${resume[@]}"
 }
 

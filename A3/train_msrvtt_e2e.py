@@ -202,7 +202,8 @@ def forward_batch(model, batch, device, config, timing):
     with timing.phase("preprocess_seconds"):
         gpu["pixels"] = model.prepare_video(gpu)
     with timing.phase("forward_seconds"):
-        with torch.autocast(device.type, enabled=config["amp"], dtype=torch.float16):
+        dtype = torch.bfloat16 if config.get("amp_dtype") == "bfloat16" else torch.float16
+        with torch.autocast(device.type, enabled=config["amp"], dtype=dtype):
             scores, mask = model(gpu)
         loss = model.retrieval_loss(scores, mask)
     return scores, mask, loss
@@ -343,7 +344,7 @@ def training_epoch(model, loader, optimizer, scheduler, scaler, config, device, 
                 evidence = probe_gradients(model) if needs_probe else None
                 if config["clip_grad"]:
                     grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), config["clip_grad"],
-                                                              error_if_nonfinite=not config["amp"])
+                                                              error_if_nonfinite=not scaler.is_enabled())
                 previous_scale = scaler.get_scale()
                 scaler.step(optimizer)
                 scaler.update()
@@ -549,7 +550,8 @@ def train(config, directory, manifests, hashes, resume=False):
         del warm_start
     model.to(device)
     optimizer, scheduler = build_optimizer(model, config, len(loader))
-    scaler = torch.amp.GradScaler(device.type, enabled=config["amp"], init_scale=1024)
+    scaler = torch.amp.GradScaler(device.type, enabled=config["amp"] and config.get("amp_dtype") != "bfloat16",
+                                  init_scale=1024)
     save_json(directory / "dataset.json", {"manifests": hashes, "training_tokens": data.token_info,
                                            "validation_tokens": validation.token_info,
                                            "training_videos": len(data), "training_captions": len(data.captions),
@@ -809,9 +811,10 @@ def training_options(parser, defaults=None):
     parser.add_argument("--schedule", choices=("cosine", "constant"), default="cosine")
     parser.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto")
     parser.add_argument("--amp", action=argparse.BooleanOptionalAction, default=True)
+    parser.add_argument("--amp-dtype", choices=("float16", "bfloat16"), default="float16")
     parser.add_argument("--amp-cnn", action=argparse.BooleanOptionalAction, default=False,
                         help="Include the CNN in FP16 autocast; FP32 CNN is the default for GTX 1660 stability")
-    parser.add_argument("--checkpointing", action="store_true")
+    parser.add_argument("--checkpointing", action=argparse.BooleanOptionalAction, default=False)
     parser.add_argument("--freeze-bn-stats", action="store_true",
                         help="Keep pretrained BatchNorm running statistics while training affine parameters")
     parser.add_argument("--cnn-frame-chunk", type=int, default=0,
@@ -832,7 +835,7 @@ def training_options(parser, defaults=None):
 def prepare_config(args):
     config = vars(args).copy()
     for key in ("command", "resume", "init_frozen_projections", "extend_from", "clip_weights",
-                "clip_init", "clip_fusion", "clip_fusion_lr"):
+                "clip_init", "clip_fusion", "clip_fusion_lr", "amp_dtype"):
         config.pop(key, None)
     config["root"] = str(args.root.resolve())
     if args.output_root is None:
@@ -918,6 +921,10 @@ def prepare_config(args):
     if config["device"] == "cuda" and not torch.cuda.is_available():
         raise RuntimeError("CUDA is unavailable")
     config["amp"] = args.amp and config["device"] == "cuda"
+    if args.amp_dtype == "bfloat16":
+        if not args.clip_weights or not config["amp"] or not torch.cuda.is_bf16_supported(including_emulation=False):
+            raise ValueError("BF16 requires CLIP training with a native BF16 CUDA device")
+        config["amp_dtype"] = args.amp_dtype
     config["amp_cnn"] = config["amp"] and args.amp_cnn
     config["feature_cache"] = str((args.root / "feature_cache/full").resolve()) if args.cached_features else None
     config["token_cache"] = str(args.output_root.resolve() / "inputs")
