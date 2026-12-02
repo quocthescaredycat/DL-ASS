@@ -26,8 +26,14 @@
 \graphicspath{{figures/}}
 \pagestyle{fancy}
 \fancyhf{}
-\fancyhead[L]{\small\bfseries Vietnam National University -- Ho Chi Minh City\\
-Ho Chi Minh City University of Technology}
+\fancyhead[L]{%
+  \raisebox{1mm}{\begin{minipage}[c]{7mm}
+    \includegraphics[width=\linewidth]{hcmut-logo.png}%
+  \end{minipage}}\hspace{4mm}%
+  \begin{minipage}[c]{.8\textwidth}
+    \small\bfseries Vietnam National University -- Ho Chi Minh City\\
+    Ho Chi Minh City University of Technology
+  \end{minipage}}
 \fancyfoot[L]{\scriptsize\ttfamily CO3133 -- HK261 \quad Team G-09}
 \fancyfoot[R]{\scriptsize Page \thepage/\pageref*{LastPage}}
 \renewcommand{\headrulewidth}{.4pt}

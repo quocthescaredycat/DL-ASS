@@ -118,7 +118,7 @@ Members: Lê Phước Vũ (2353341), Nguyễn Vũ Long (2352696), Nguyễn Hoàn
 |---|---|
 | Tool / version | GPT-6 Sol |
 | Used by | Nguyễn Hoàng Quốc |
-| Stage | M3 Final EDA, late November 2026 |
+| Stage | M3 Final EDA, 23 - 27 November 2026 |
 | Purpose | Data-quality analysis, as a second reviewer |
 | AI contribution | For a seed-42, category-balanced sample of 100 video–caption pairs, proposed a verdict (supported / ambiguous / likely mismatch) and a short note from four frames per clip. No labels in the dataset were changed |
 | Affected sections | `A3/m3_pair_review.csv`, report §Problem and Data (pair quality) |

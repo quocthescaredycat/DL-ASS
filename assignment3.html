@@ -11,6 +11,7 @@
     caption { text-align: left; font-size: 0.9rem; margin-bottom: 8px; }
     .counts td { white-space: nowrap; }
     .models { min-width: 520px; }
+    .video-frame { width: 100%; aspect-ratio: 16 / 9; border: 0; }
     code, a { overflow-wrap: anywhere; }
     @media (max-width: 640px) {
       .page { margin: 16px; padding: 24px 16px 32px; }
@@ -285,14 +286,15 @@
       <p>Fine-tuned CLIP ViT-B/16 with caption-weighted pooling achieved <strong>32.428% Recall@1</strong> on MSR-VTT-10K. The matched mean-pooling model reached 32.241%.</p>
       <nav aria-label="Final milestone">
         <a href="A3/G09_A3_Report.pdf">Final report (PDF)</a> &middot; <a href="#m3-results">Test results</a> &middot;
-        <a href="#m3-errors">Error analysis</a> &middot; <a href="#m3-reproducibility">Reproduction</a>
+        <a href="#m3-errors">Error analysis</a> &middot; <a href="#m3-conclusion">Conclusion</a> &middot;
+        <a href="#m3-reproducibility">Reproduction</a>
       </nav>
     </header>
 
     <section>
       <h3>Dataset and fusion experiment</h3>
       <p>The <a href="#m2-dataset">audited split</a> retains 9,999 clips and 185,337 English captions. We used the original train, validation and test partitions after cleaning, and sampled 16 RGB frames per clip for the final models. A visual review of 100 sampled pairs found 60 with visual support, 39 ambiguous pairs and one likely mismatch.</p>
-      <p>The mean baseline averages CLIP frame embeddings and scores the resulting video embedding against the caption. The improved model adds a caption-dependent correction to that score. It uses softmax weights over frame&ndash;caption similarities and learns two scalars that control the weights' sharpness and the correction's strength.</p>
+      <p>The mean baseline averages CLIP frame embeddings and scores the resulting video embedding against the caption. Both methods perform late fusion. The improved model adds a caption-dependent correction to that score. It uses softmax weights over frame&ndash;caption similarities and learns two scalars that control the weights' sharpness and the correction's strength.</p>
       <p>Both arms start from the same pretrained CLIP ViT-B/16 checkpoint and fine-tune both encoders and projections with a bidirectional contrastive objective. They share seed 42, data, frame sampling and a 15-epoch training budget. Full-gallery validation Recall@1 selected epoch 15 for mean pooling (50.402%) and epoch 14 for caption-weighted pooling (50.565%).</p>
     </section>
 
@@ -320,9 +322,9 @@
     <section id="m3-errors">
       <h3>Qualitative results and limitations</h3>
       <ul>
-        <li><strong>Soccer player in pink shorts.</strong> Caption weighting improved the target from rank 4 to 1. The target shows the player, ball and pitch, while the mean model chose a clip of a child on grass.</li>
-        <li><strong>Making a paper airplane.</strong> The target fell from rank 1 to 4. It shows the paper being folded, while the caption-weighted model chose a clip showing a finished plane being held and flown.</li>
-        <li><strong>Reality TV scene.</strong> The annotated clip shows a dermatology presentation. Both models ranked a studio entertainment clip first, and both count as misses under single-target scoring.</li>
+        <li><strong>Modalities support each other.</strong> The soccer clip shows the pink shorts, ball and pitch described in the caption. Caption weighting moved the clip from rank 4 to 1. The mean model chose a clip of a child on grass. <a href="A3/report/figures/query_188401.jpg">Soccer query frames</a>.</li>
+        <li><strong>Object match with an action error.</strong> The paper-airplane target fell from rank 1 to 4. It shows the paper being folded, while the caption-weighted model chose a clip showing a finished plane being held and flown. <a href="A3/report/figures/query_159812.jpg">Paper-airplane query frames</a>.</li>
+        <li><strong>Caption and video conflict.</strong> The caption describes a reality TV scene, but the annotated clip shows a dermatology presentation. Both models ranked a studio entertainment clip first, and both count as misses under single-target scoring. <a href="A3/report/figures/query_175997.jpg">Reality TV query frames</a>.</li>
       </ul>
       <p>Identical normalized descriptions assigned to multiple clips affected 5,440 test queries (9.79%). Generic wording, missing audio and brief actions between sampled frames can make the annotated clip difficult to identify.</p>
     </section>
@@ -331,6 +333,11 @@
       <h3>Compute cost</h3>
       <p>Both B/16 models trained on an NVIDIA RTX A6000 with BF16, batch size 32 and activation checkpointing. Training took about 87 minutes per model, with a peak of 11.31 GiB of reserved GPU memory in both runs.</p>
       <p>Caption weighting increased scoring time from 0.379 to 3.107 seconds across the full test set because it scores individual frame embeddings for each query. End-to-end test time rose from 142.15 to 144.59 seconds, with gallery encoding accounting for most of the runtime.</p>
+    </section>
+
+    <section id="m3-conclusion">
+      <h3>Conclusion</h3>
+      <p>Fine-tuning B/16 with mean pooling improved Recall@1 by 8.878 percentage points over the pretrained 16-frame baseline. Caption weighting added 0.187 points in the matched ablation and increased scoring time about 8.2-fold. The bootstrap interval spans zero. The effect across training seeds and datasets remains unknown.</p>
     </section>
 
     <section id="m3-reproducibility">
@@ -346,7 +353,7 @@
     <section id="presentation">
       <h3>Slides and video presentation</h3>
       <p><a href="A3/G09_A3_Slides.pdf">Presentation slides (PDF)</a> &middot; <a href="https://www.youtube.com/watch?v=AbBrqRsWkTM">Watch Group 9's Assignment 3 presentation on YouTube</a>.</p>
-      <iframe style="width:100%;aspect-ratio:16/9;border:0" src="https://www.youtube-nocookie.com/embed/AbBrqRsWkTM" title="CO3133 Semester 261 Group 9 Assignment 3 presentation" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>
+      <iframe class="video-frame" src="https://www.youtube-nocookie.com/embed/AbBrqRsWkTM" title="CO3133 Semester 261 Group 9 Assignment 3 presentation" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>
       <p>If the embedded player is unavailable, use the YouTube link above.</p>
     </section>
 
@@ -356,7 +363,7 @@
         <li><strong>OpenAI Codex</strong>, used by Nguyễn Hoàng Quốc: coding assistance for the MSR-VTT audit, CLIP fine-tuning and evaluation scripts and the A6000 runners, plus drafting of report and page text. Quốc chose the fusion design and ablation and ran every experiment. The scripts are checked by <code>A3/test_msrvtt_e2e.py</code> and hash-checked manifests, and Recall@K was re-evaluated from saved checkpoints.</li>
         <li><strong>GPT-6 Sol</strong>, used by Nguyễn Hoàng Quốc as a second reviewer on the 100-pair quality sample: it proposed a verdict for each pair from four frames. Quốc checked every verdict against the frames. No dataset label was changed, and the 60/39/1 counts describe only that sample.</li>
       </ul>
-      <p>No result, label or citation was generated by AI. Full record: <a href="AI_USAGE.md#assignment-3--msr-vtt-text-to-video-retrieval">AI_USAGE.md, Assignment 3</a>.</p>
+      <p>No result, label or citation was generated by AI. <a href="https://github.com/quocthescaredycat/DL-ASS/blob/main/AI_USAGE.md?plain=0#assignment-3--msr-vtt-text-to-video-retrieval">Full Assignment 3 disclosure</a>.</p>
     </section>
 
     <footer>
