@@ -1,0 +1,177 @@
+\reportpart{Part 2 -- Methodology}
+\section{Methodology}
+\subsection{Shared workflow}
+Figure~\ref{fig:pipeline} follows paired RGB and text from audit through evaluation.
+The CLIP implementation uses PyTorch, Transformers' pretrained model and tokenizer,
+and PyAV decoding. Project code implements the dataset and samplers, clip-ID
+alignment, frame pooling, contrastive loss, evaluation, and checkpoint bookkeeping.
+
+\begin{figure}[H]
+\centering
+\setlength{\fboxsep}{5pt}
+\begin{tabular}{c}
+\stepbox{Raw RGB clips and captions} $\rightarrow$ \stepbox{Audit and align by clip ID}\\[3pt]
+$\downarrow$\\[2pt]
+\stepbox{Sample, crop and tokenize} $\rightarrow$ \stepbox{Load aligned video and text batches}\\[3pt]
+$\downarrow$\\[2pt]
+\stepbox{Vision and text encoders} $\rightarrow$ \stepbox{Late fusion and similarity scores}\\[3pt]
+$\downarrow$\\[2pt]
+\stepbox{Training: contrastive loss $\rightarrow$ AdamW}
+\quad \stepbox{Evaluation: score sort $\rightarrow$ Recall and median rank}
+\end{tabular}
+\caption{Paired retrieval pipeline.}
+\label{fig:pipeline}
+\end{figure}
+
+\subsection{Video-only diagnostic}
+The first four sampled frames are the query and the final four form the
+corresponding candidate in a gallery of clip segments. An ImageNet-pretrained
+Torchvision ResNet-18 \cite{resnet} encodes RGB. The project projects pooled segment
+features into a normalized 256-dimensional space. The task measures visual
+consistency across a clip. Scene changes reduce that consistency. The segment
+descriptors use the same ResNet-18 weights and the same projection for both
+halves. With ordered frame descriptors $h_1,\ldots,h_8$, the query is obtained
+from $\frac14\sum_{i=1}^{4}h_i$ and the gallery descriptor from
+$\frac14\sum_{i=5}^{8}h_i$. Each mean is passed through the project projection
+and normalized. Shared visual features allow direct cosine ranking of the
+two segments. This diagnostic also admits shortcut cues, since matching
+segments can share backgrounds, title cards, or a stationary camera.
+
+\subsection{Text-only diagnostic}
+MiniLM-L6 \cite{minilm} encodes the text. A learned projection maps the masked
+mean text representation to 256 dimensions for retrieval. Alternative captions
+query a gallery containing the lowest-sentence-ID caption from each clip.
+This tests within-clip semantic agreement. General wording and captions describing
+different parts of a clip can obscure that agreement. The M2 diagnostics fine-tune
+their active encoder and projection using a symmetric contrastive objective with
+clip-ID positives. They use their own query definitions because each sees one modality.
+
+For a contextual token sequence $H\in\mathbb{R}^{L\times384}$ and padding
+mask $m$, the pooled representation is
+\[
+h_{\mathrm{caption}} =
+\operatorname{normalize}\left(\frac{\sum_i m_iH_i}{\sum_i m_i}\right).
+\]
+The 256-dimensional head has an intermediate width of 1,024 with layer
+normalization, GELU and dropout 0.1. The same pattern projects the video's
+512-dimensional ResNet descriptor. In the text diagnostic, retaining the
+canonical caption gives each clip one repeatable gallery entry while leaving
+the alternative captions for query construction.
+
+\clearpage
+\subsection{Pretrained CLIP encoders}
+The simple baseline fine-tunes a pretrained CLIP ViT-B/32 \cite{clip} with eight
+sampled frames. Both encoders and CLIP projections are initialized from the native
+checkpoint. In the matched B/16 experiment the vision encoder uses $16\times16$
+patches and 16 frames per clip. The text Transformer encodes each caption independently.
+Both modalities use CLIP's linear projections to form unit 512-dimensional
+embeddings $t$ for text and $z_i$ for the $i$th frame.
+
+At $224\times224$ resolution, B/32 receives $7\times 7$ image patches per
+frame and B/16 receives $14\times14$. Each vision sequence also includes a
+class token. The vision Transformer integrates spatial evidence within the
+frame before projection. The text Transformer reduces the token sequence to
+CLIP's pooled caption representation, which is projected into the same space.
+Frame positions across the video are absent from the scoring rule. This keeps
+ranking simple, but clips with a different chronology can produce a similar
+set of frame features.
+
+\begin{table}[H]
+\centering
+\begin{tabularx}{\linewidth}{@{}l l l X@{}}
+\toprule
+Model & Visual encoder & Text encoder & Gallery representation\\
+\midrule
+Video-only & ResNet-18 & -- & 256-D vector from the final clip segment\\
+Text-only & -- & MiniLM-L6 & 256-D vector for the canonical caption\\
+B/32 mean & CLIP ViT-B/32 & CLIP & 512-D vector from eight frames\\
+B/16 mean & CLIP ViT-B/16 & CLIP & 512-D vector from 16 frames\\
+B/16 learned & CLIP ViT-B/16 & CLIP & Sixteen 512-D frame vectors\\
+\bottomrule
+\end{tabularx}
+\caption{Encoder and gallery representation by model.}
+\end{table}
+
+\subsection{Mean pooling and caption-conditioned fusion}
+Mean pooling builds a
+caption-independent video vector $\widehat{z}=\mathrm{normalize}(\frac1F\sum_i z_i)$
+and scores by $S_{\mathrm{mean}}=t^\top\widehat{z}$. Its video representation can
+be cached as one vector per clip. The learned arm retains the same baseline score
+and adds a caption-dependent correction:
+\begin{align*}
+u_i &= t^\top z_i,\qquad \bar u=F^{-1}\textstyle\sum_i u_i,\qquad
+w_i=\frac{\exp(\alpha u_i)}{\sum_j\exp(\alpha u_j)},\\
+S_{\mathrm{learned}} &= S_{\mathrm{mean}}
+    +\tanh(g)\textstyle\sum_i w_i(u_i-\bar u).
+\end{align*}
+The two added scalars are gate $g$ and log sharpness, with
+$\alpha=\exp(\mathrm{clamp}(\log\alpha,0,\log64))$ in the implementation.
+The initial gate is zero and initial sharpness is eight. The score therefore starts
+equal to the mean arm before fine-tuning. The learned term can emphasize distinctive
+frames, while high similarity to a distractor can shift the wrong clip upward.
+Fusion operates on encoded features. The model uses RGB and text as required
+inputs. The preparation audit excludes invalid pairs and the pipeline assumes
+both inputs at inference.
+
+Define the residual statistic $a(\alpha)=\sum_i w_i(u_i-\bar u)$. At uniform
+weights, $a(\alpha)$ is zero. If all frame similarities are equal, it is also
+zero for any sharpness. When frames have different similarities, a sharper
+weight distribution places more mass on frames already close to the caption.
+The signed gate controls how that statistic changes the baseline score.
+The trained scoring term therefore reacts to caption--frame agreement and
+has no built-in model of motion or ordering.
+
+In mean pooling the gallery can cache one embedding per clip. The learned
+arm retains each frame embedding and calculates its query-dependent similarities
+inside the gallery scoring loop. For a gallery with $G$ clips, $F$ sampled
+frames, and $d$ features, the leading similarity work per query is proportional
+to $Gd$ and $GFd$, respectively. This describes operations at scoring time.
+Runtime also includes the encoder, data transfer, chunking, and normalization,
+which are reported separately in Section~\ref{sec:compute}.
+
+\clearpage
+\subsection{Alignment and contrastive objective}
+Let $\ell_{ij}=\tau S(q_j,v_i)$, where $\tau$ is CLIP's learned logit scale
+after exponentiation, capped at 100. $P_i$ contains captions sharing video $i$'s
+ID and $Q_j$ contains videos matching caption $j$'s clip ID. The two directional
+terms compare the log total score mass with the log positive mass:
+\begin{align*}
+\mathcal{L}_{v\to q}&=\frac{1}{B}\sum_i
+  \left[\log\sum_j e^{\ell_{ij}}-\log\sum_{j\in P_i} e^{\ell_{ij}}\right],\\
+\mathcal{L}_{q\to v}&=\frac{1}{C}\sum_j
+  \left[\log\sum_i e^{\ell_{ij}}-\log\sum_{i\in Q_j} e^{\ell_{ij}}\right],\\
+\mathcal{L}&=\tfrac12(\mathcal{L}_{v\to q}+\mathcal{L}_{q\to v}).
+\end{align*}
+$B$ and $C$ are the number of videos and captions in the physical training batch.
+These terms supervise the two retrieval directions jointly. There is no auxiliary
+RGB classification or text prediction loss. Distinct clip IDs in a physical batch
+supply negatives.
+
+\subsection{The positive mask and the evaluation score}
+Consider a batch of 32 distinct videos with four captions each. Every row of
+the $32\times128$ matrix has four positive scores and 124 negative scores.
+Every caption column has one target video and 31 competing videos. The
+video-to-caption term treats all four positive scores as a set in the numerator.
+The caption-to-video term uses the one matching clip. This avoids comparing
+two captions of the same video as negatives. Captions of different videos can
+still be semantically compatible, since the mask uses identity rather than
+human relevance judgments. The overlap measured in the dataset analysis
+provides an example of that limitation.
+
+For the video-only and text-only M2 baselines, the implementation uses the
+mean positive logit in the target cross-entropy term and fixed temperature
+0.07. The B/16 run instead uses the log of the sum of exponentiated positive
+scores and CLIP's learned scale. At inference the evaluator sorts unscaled
+similarities. Multiplication by a positive global score scale would preserve
+their order. Test loss is available in the evaluation record, while the
+reported comparison focuses on ranks.
+
+\subsection{Training and inference implementation}
+The training loader shuffles clip IDs using seed and epoch and then constructs
+each positive group from the aligned caption rows. RGB frame caching removes
+repeated video decoding from the image selection step. The text cache stores
+token IDs and lengths for the manifest and tokenizer version. During evaluation
+the model encodes the complete gallery once for that pass and reuses the encoded
+gallery across caption batches. Each query is scored against all gallery clips.
+The learned arm splits gallery scoring into chunks to bound intermediate
+memory. Chunking preserves the candidate set.

@@ -1,0 +1,61 @@
+\reportpart{Part 1 -- Problem and Data Description}
+\section{Introduction}
+\subsection{Background and Motivation}
+A caption such as \emph{a person making a paper airplane} gives a retrieval
+system an object, an action, and a loose description of the scene. A correct
+result should show the process of folding paper. A clip of a completed paper
+airplane is visually similar and can rank highly even though it depicts a
+different event. This distinction matters when a user searches an archive for
+a demonstration, a news clip, or one event in a collection of short videos.
+Caption search is especially useful when the clip title and source are unknown.
+
+MSR-VTT-10K pairs English captions with short web-video clips. Several workers
+describe each clip, allowing the same event to be expressed in different words.
+The captions also describe different moments or mention details available only
+through sound. Our task uses the text to query the RGB gallery. We evaluate
+caption-to-video retrieval in one direction and analyze both the match and the
+competing high-ranked clips.
+
+\subsection{Problem Statement and Objectives}
+Given an English query and a fixed gallery, the system returns an ordered list
+of video IDs. The benchmark attaches one annotated target to each query. We
+evaluate every retained test query against the same gallery and use the position
+of its target to measure retrieval quality. The main objective is to test how
+the scoring rule affects that position when both encoders and the training
+protocol are held as closely matched as possible.
+
+\begin{enumerate}
+\item Establish the video-only and text-only diagnostic baselines with clear
+query and gallery definitions.
+\item Measure how a pretrained CLIP image--text model transfers to short videos
+with uniform frame sampling and mean pooling.
+\item Fine-tune two ViT-B/16 systems from the same pretrained snapshot and
+compare mean pooling with a caption-conditioned residual score.
+\item Use held-out examples, paired rank changes, and timing to explain when
+the added scoring term helps, where it fails, and how much it costs.
+\end{enumerate}
+
+\subsection{Scope and Main Findings}
+The M2 model is a fine-tuned ViT-B/32 using eight RGB frames. The M3 study first
+compares two eight-frame B/32 configurations on the A6000, then uses a matched
+16-frame B/16 pair for the main ablation. The B/16 mean model rises from
+23.363\% zero-shot Recall@1 to 32.241\% after supervised fine-tuning. The
+learned arm reaches 32.428\%. The first comparison answers whether pretrained
+embeddings benefit from paired video supervision. The second answers whether
+the two-parameter scoring term improves the trained B/16 pipeline.
+
+The gains and losses are visible at the query level. Learned pooling moves
+1,467 additional queries to rank one and removes 1,363 previously correct
+top results. This pattern motivates showing the annotated and retrieved videos
+side by side. It also makes paired uncertainty more informative than
+comparing Recall@1 values rounded to a single decimal place.
+
+\subsection{Dataset Rationale and Proposal-to-Final Scope}
+The earlier PairDX proposal explored image--text classification. The subsequent
+MSR-VTT proposal defines aligned RGB and caption retrieval, which is the task
+implemented here. We chose this dataset because the video and language are
+linked through the same annotated clip and several captions describe each
+video. The final study uses the retained official manifest population, after
+the integrity checks in Section~\ref{sec:dataset}. The public proposal lists the
+approval as pending instructor review, and the decision and any conditions
+remain unverified in the available record.

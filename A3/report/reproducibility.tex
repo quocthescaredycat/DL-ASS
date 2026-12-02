@@ -1,0 +1,156 @@
+\section{Reproducibility and Limitations}
+\subsection{Experiment traceability}
+The B/16 archive contains the matched configurations, both epoch histories,
+test evaluation records, query-level ranks, and the machine profile. The
+six manifest hashes in the run configs match the retained local manifests.
+Six run-source hashes match the Git blobs for the recorded code revision.
+The saved per-caption ranks align by sentence ID, annotated clip, and query
+text. Recalculating recall from ranks reproduces the reported hit counts.
+These checks cover evaluation artifacts and code provenance. The VM retains
+the checkpoint binaries, so the hashes in this report come from the archived
+evaluation records.
+
+\begin{table}[H]
+\centering
+\begin{tabularx}{\linewidth}{@{}X X@{}}
+\toprule
+Report name & Run ID or configuration\\
+\midrule
+Video-Only ResNet-18 & \texttt{M2-VIDEO}\\
+Text-Only MiniLM & \texttt{M2-TEXT}\\
+B/32 Pretrained Mean & Epoch-zero evaluation of \texttt{CLIP-B32-FULL}\\
+B/32 M2 Fine-Tuned Mean & Selected checkpoint of \texttt{CLIP-B32-FULL}\\
+B/32 A6000 Standard Batch & \texttt{m3\_clip\_a6000}, mean and learned arms\\
+B/32 A6000 Large Batch & \texttt{m3\_clip\_a6000\_tuned}, mean and learned arms\\
+B/16 Pretrained Mean & Zero-shot mean evaluation at the stated frame count\\
+B/16 Fine-Tuned Mean & \texttt{CLIP-B16-mean}\\
+B/16 Fine-Tuned Caption-Weighted & \texttt{CLIP-B16-learned}\\
+\bottomrule
+\end{tabularx}
+\caption{Report names and associated run records.}
+\end{table}
+
+Throughout the report, \emph{Pretrained Mean} means the original CLIP
+weights with uniform frame pooling before any MSR-VTT training.
+\emph{Fine-Tuned Mean} uses the same type of pooling after paired training.
+\emph{Caption-Weighted} adds the caption-dependent residual to that scoring
+rule. The two B/32 A6000 batch labels identify the original and larger-batch
+recipes. The machine and run names remain available in the source records.
+
+\subsection{Data, model, and experimental limits}
+The official split separates the retained source IDs. It cannot establish
+that semantically near-duplicate scenes from different sources are absent,
+or that MSR-VTT content was absent from CLIP's original pretraining.
+The audio stream is missing from the local copies, and the relevance
+labels point to one video per caption. Generalization to new domains,
+longer videos, multilingual prompts, or queries requiring acoustic evidence
+remains untested.
+
+Uniform time sampling offers fixed compute but can miss short actions.
+The frame-scoring rule does not encode ordering across frames.
+The test bootstrap quantifies source-sample variability for two trained
+checkpoints. Repetition from additional training seeds is needed to
+measure how stable the effect is across fine-tuning runs.
+
+\clearpage
+\section{Conclusion}
+The main observation is that paired video supervision contributes more
+to retrieval than the added frame weighting in this implementation. With
+16 frames and mean pooling, fine-tuning B/16 raises Recall@1 from 23.363\% to
+32.241\%. Its caption-weighted counterpart reaches 32.428\% Recall@1,
+57.794\% Recall@5, and 68.004\% Recall@10, with median rank 4.
+
+The controlled B/16 difference at Recall@1 is $+0.187\pp$ on the fixed
+test set. Its paired source-bootstrap interval is $[-0.056,+0.431]\pp$.
+Caption weighting produces useful gains for some localized RGB cues and
+loses other queries to distractors with similar objects or scenes. Mean
+pooling remains a practical choice for fast ranking because one gallery
+embedding per clip can be reused and compared with every caption.
+
+The main next experiment would repeat the matched pair over additional seeds.
+Motion-aware sampling could test whether more explicit temporal evidence helps
+short or ordered actions. A small set with multiple judged relevant targets
+could establish how much annotation ambiguity affects the observed errors.
+
+\begin{thebibliography}{9}
+\addcontentsline{toc}{section}{References}
+\bibitem{msrvtt}
+J. Xu, T. Mei, T. Yao, and Y. Rui.
+\href{https://openaccess.thecvf.com/content_cvpr_2016/html/Xu_MSR-VTT_A_Large_CVPR_2016_paper.html}
+{MSR-VTT: A Large Video Description Dataset for Bridging Video and Language}.
+CVPR, 2016.
+\bibitem{resnet}
+K. He, X. Zhang, S. Ren, and J. Sun.
+\href{https://openaccess.thecvf.com/content_cvpr_2016/html/He_Deep_Residual_Learning_CVPR_2016_paper.html}
+{Deep Residual Learning for Image Recognition}. CVPR, 2016.
+\bibitem{minilm}
+Sentence Transformers.
+\href{https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2}
+{\texttt{all-MiniLM-L6-v2} model card}.
+\bibitem{clip}
+A. Radford et al.
+\href{https://proceedings.mlr.press/v139/radford21a.html}
+{Learning Transferable Visual Models From Natural Language Supervision}.
+ICML, 2021.
+\end{thebibliography}
+
+\clearpage
+\appendix
+\renewcommand{\thesection}{\Alph{section}}
+\renewcommand{\thesubsection}{\thesection.\arabic{subsection}}
+\section{Reproduction and source records}
+\textbf{Project.} The \href{https://quocthescaredycat.github.io/DL-ASS/assignment3.html}{assignment page}
+contains the milestone material. The \href{\repo/tree/\runcommit/A3}{versioned A3 code}
+and \href{\repo/blob/\runcommit/A3/README.md}{setup and reconstruction instructions}
+identify the pinned data and model downloads. The public proposal page records the
+MSR-VTT proposal as pending instructor review. The approval decision and any
+conditions on the unimodal protocols remain unverified in the available record.
+The earlier PairDX proposal PDF covers a different task.
+
+\textbf{Dataset sources.}
+\href{https://huggingface.co/datasets/friedrichor/MSR-VTT/tree/c1af215a96934854f42683c19c51391aaee6f962}{Pinned video mirror}
+and
+\href{https://huggingface.co/datasets/AlexZigma/msr-vtt/tree/07e51da7557bc01590bb841e6ea3fb5526efabdf/data}{pinned split-annotation mirror}.
+The launcher audits these sources and verifies all six retained CSV manifests
+before training.
+
+\textbf{B/16 reconstruction on Linux.} The default run uses physical GPU 1 and
+seed 42. Allow about 60\,GB for source data, dependencies, caches, and checkpoints.
+The reported settings came from the saved A6000 profile. Check its selected
+configuration when reconstructing on different hardware.
+\begin{verbatim}
+git clone https://github.com/quocthescaredycat/DL-ASS.git
+cd DL-ASS
+git checkout a6c7760ccfadf9fd69aa7fffbf8de17a436cf20d
+bash A3/run_a6000_b16.sh
+\end{verbatim}
+The launcher stores the matched runs under
+\texttt{output/a3/msrvtt/m3\_clip\_a6000\_b16/seed\_42/}. Each arm retains a
+config, epoch history, checkpoint and per-query evaluation. At the run root,
+\texttt{hardware\_profile.json}, \texttt{ablation\_summary.json}, and
+\texttt{paired\_ranks.csv} record profiling and comparative results. The reviewed
+evidence archive contains these records and checkpoint hashes. Model binaries
+are retained on the run machine and can be reconstructed with the launcher.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}ll@{}}
+\toprule
+Run & SHA-256\\
+\midrule
+\texttt{CLIP-B16-mean} &
+{\scriptsize\texttt{fcca2935d62d815c8a86655e31c58303c5edfc98741564b831c6ec7cd94cc216}}\\
+\texttt{CLIP-B16-learned} &
+{\scriptsize\texttt{7700fe5f631ddcc1be1dde4b546c1d1b7cb1479e2145fb02a027d9979f1b76c1}}\\
+\bottomrule
+\end{tabular}
+\caption{Selected B/16 checkpoint SHA-256 hashes.}
+\end{table}
+
+\textbf{Pretrained initialization.} \texttt{openai/clip-vit-base-patch16}\\
+Revision \texttt{57c216476eefef5ab752ec549e440a49ae4ae5f3}.
+
+\textbf{Prior runs.} The M2 run IDs are \texttt{M2-VIDEO}, \texttt{M2-TEXT},
+and \texttt{CLIP-B32-FULL}. Their reproduction commands are in the A3 README.
+The A6000 B/32 recipe records use code revisions \texttt{064908bd1b63} (initial)
+and \texttt{0a711a87f5dc} (tuned). Each pair uses a shared mean B/32 checkpoint.

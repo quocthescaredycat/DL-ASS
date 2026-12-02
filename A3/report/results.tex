@@ -1,0 +1,388 @@
+\reportpart{Part 3 -- Implementation Results}
+\section{Experimental Results}
+\subsection{Training behavior and selected checkpoints}
+Both B/16 runs completed their 15-epoch budget on an NVIDIA RTX A6000.
+The training loss fell from about 0.45 to 0.12--0.13. Validation loss fell
+more gradually and fluctuated late in training. The training loss uses in-batch
+negatives, whereas validation uses the full validation gallery, so the
+gap between the two curves is difficult to interpret as overfitting.
+Late validation Recall@1 was close to 50\% for both arms. The selected
+checkpoints are epoch 15 for mean pooling (50.402\% validation R@1) and epoch
+14 for learned pooling (50.565\%). Their validation R@1 differs by 0.163 pp.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{training_curves.pdf}
+\caption{B/16 epoch histories. Rings mark selected epochs.}
+\label{fig:curves}
+\end{figure}
+
+All profiled 16-frame configurations without activation checkpointing exceeded
+GPU memory. Checkpointing made the batch-32 run viable by trading extra
+computation for reduced activation storage. The 50-step profile recorded 19.80
+clips/s in that configuration, compared with 46.80 clips/s for the profiled
+eight-frame batch-32 setting without checkpointing. The final experiment retained
+16 frames to sample events more densely.
+
+\subsection{Test protocol and unimodal diagnostics}
+Recall@$K$ is the percentage of queries whose annotated target has rank at most
+$K$. Median rank is the median one-based target rank. Rank ties are resolved
+by gallery order. Each gallery has 2,990 candidates. In the video diagnostic,
+there is one query per clip. In the text diagnostic, the 52,554 non-canonical
+captions query the canonical captions. In text-to-video retrieval, all 55,544
+captions query the clip gallery.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lrrrrr}
+\toprule
+Diagnostic & Queries & R@1 (\%) & R@5 (\%) & R@10 (\%) & Median rank\\
+\midrule
+ResNet-18, segment to segment & 2,990 & 60.635 & 77.826 & 82.441 & 1\\
+MiniLM, caption to caption & 52,554 & 15.466 & 31.796 & 41.169 & 19\\
+\bottomrule
+\end{tabular}
+\caption{Unimodal diagnostic results on the test split.}
+\end{table}
+
+Segments from the same clip often share scene and appearance, while captions
+for the same clip emphasize different details. These tasks characterize
+within-modality retrieval. The different query and target definitions prevent
+using their score gaps to estimate modality contribution in caption-to-video retrieval.
+
+\clearpage
+\subsection{Text-to-video retrieval and fusion ablation}
+\begin{table}[H]
+\centering
+\begin{tabularx}{\linewidth}{@{}Xrrrr@{}}
+\toprule
+Configuration & R@1 (\%) & R@5 (\%) & R@10 (\%) & Median rank\\
+\midrule
+ResNet-18 + MiniLM uniform pooling & 4.433 & 15.375 & 24.031 & 42\\
+B/32 Pretrained Mean & 21.052 & 41.164 & 50.528 & 10\\
+B/32 M2 Fine-Tuned Mean & 28.617 & 53.370 & 63.758 & 5\\
+\midrule
+B/32 A6000 Standard Batch, Mean & 28.763 & 53.444 & 63.839 & 4\\
+B/32 A6000 Standard Batch, Caption-Weighted & 29.802 & 54.724 & 65.069 & 4\\
+B/32 A6000 Large Batch, Mean & 29.078 & 53.383 & 63.820 & 5\\
+B/32 A6000 Large Batch, Caption-Weighted & 29.850 & 54.449 & 64.794 & 4\\
+\midrule
+B/16 Pretrained Mean, 8 frames & 23.187 & 43.322 & 52.767 & 9\\
+B/16 Pretrained Mean, 16 frames & 23.363 & 43.688 & 53.010 & 8\\
+B/16 Fine-Tuned Mean & 32.241 & 57.754 & 67.863 & 4\\
+B/16 Fine-Tuned Caption-Weighted & \textbf{32.428} & \textbf{57.794} &
+  \textbf{68.004} & 4\\
+\bottomrule
+\end{tabularx}
+\caption{Recall and rank on 55,544 captions and 2,990 clips.}
+\label{tab:retrieval}
+\end{table}
+
+Paired fine-tuning increases B/16 mean-pooling Recall@1 by $8.878\pp$ over
+zero-shot evaluation with the same frame count. Under matched fine-tuning,
+the learned term changes Recall@1/5/10 by $+0.187/+0.040/+0.140\pp$ and
+leaves median rank at 4. Mean rank improves from 45.004 to 44.244.
+The learned arm improves the target rank on 15,274 queries, worsens it on
+14,324, and ties on 25,946.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lrrrrr}
+\toprule
+Cutoff & Both hit & Mean only & Learned only & Both miss & Net learned\\
+\midrule
+1 & 16,545 & 1,363 & 1,467 & 36,169 & $+104$\\
+5 & 30,812 & 1,267 & 1,289 & 22,176 & $+22$\\
+10 & 36,624 & 1,070 & 1,148 & 16,702 & $+78$\\
+\bottomrule
+\end{tabular}
+\caption{Paired B/16 hits and misses.}
+\end{table}
+
+To estimate test-sample uncertainty, we resampled the 2,151 source-video IDs
+with replacement 20,000 times (seed 42), retaining all associated queries
+and both models' ranks together. The 95\% percentile intervals for learned
+minus mean are $[-0.056,+0.431]\pp$ at R@1, $[-0.197,+0.276]\pp$ at R@5,
+and $[-0.083,+0.361]\pp$ at R@10. Every interval spans zero. These estimates
+condition on the trained checkpoints. Variation across training seeds is unmeasured.
+
+The learned arm improves 12 category IDs and declines in eight at R@1.
+Category 16 gains $1.189\pp$ (122 gained hits and 80 lost among 3,532 queries).
+Category 15 drops $1.364\pp$ (16 gained and 28 lost among 880). These subgroup
+results are descriptive. The learned B/16 score is $2.578\pp$ above tuned learned
+B/32 at R@1. That gap reflects the full recipe change.
+
+\clearpage
+\subsection{Rank distribution}
+The cumulative rank curves in Figure~\ref{fig:rankcdf} show similar retrieval
+behavior across nearly the entire gallery. Roughly half of the captions have
+their target by rank four, and about 77\% have it by rank 20. Even at rank
+100, more than 4,400 queries per arm remain outside the cutoff. Median rank
+summarizes the center of this distribution, while the same median of four can
+coexist with different outcomes in the first three ranks and in the tail.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=.86\linewidth]{rank_cdf.pdf}
+\caption{Cumulative target ranks for both B/16 models.}
+\label{fig:rankcdf}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lrrr}
+\toprule
+Rank cutoff & Mean hits & Caption-weighted hits & Net change\\
+\midrule
+3 & 27,662 & 27,759 & $+97$\\
+20 & 42,896 & 43,021 & $+125$\\
+50 & 48,262 & 48,350 & $+88$\\
+100 & 51,027 & 51,093 & $+66$\\
+500 & 54,533 & 54,568 & $+35$\\
+\bottomrule
+\end{tabular}
+\caption{Target counts at additional rank cutoffs.}
+\end{table}
+
+The number of queries still outside rank 100 changes from 4,517 to 4,451.
+Although the changes are small relative to the gallery population, they
+illustrate how a model can alter retrieval depth outside the standard
+three recall cutoffs.
+
+\clearpage
+\subsection{Category-level variation}
+The global top-1 difference is an average across categories with unequal
+denominators, from 880 to 5,983 test captions. In category 16 the net difference
+is $+42$ queries. In category 15 it is $-12$ queries, which corresponds to a
+larger percentage-point movement in the opposite direction because the
+denominator is smaller. Figure~\ref{fig:categoryeffect} shows the category
+differences. The per-category hit counts in Appendix~\ref{app:inventory}
+allow the reader to check both the size and direction of each change.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=.79\linewidth]{category_effects.pdf}
+\caption{B/16 top-1 recall change by category.}
+\label{fig:categoryeffect}
+\end{figure}
+
+\subsection{B/32 batch recipe and resource sensitivity}
+The Standard Batch and Large Batch recipes use the same eight-frame CLIP B/32
+backbone. The reported second-stage resource measurements cover the
+three epochs of each fusion arm. Shared initialization, profiling, and test
+evaluation are separate from the training durations in Table~\ref{tab:b32cost}.
+
+\begin{table}[H]
+\centering
+\begin{tabularx}{\linewidth}{@{}X r r r r@{}}
+\toprule
+B/32 recipe & Train (s) & Peak reserved (GiB) & Test R@1 (\%) & Test MdR\\
+\midrule
+Standard Batch, Mean & 527.24 & 3.18 & 28.763 & 4\\
+Standard Batch, Caption-Weighted & 527.62 & 3.18 & 29.802 & 4\\
+Large Batch, Mean & 162.16 & 39.19 & 29.078 & 5\\
+Large Batch, Caption-Weighted & 162.08 & 38.28 & 29.850 & 4\\
+\bottomrule
+\end{tabularx}
+\caption{B/32 second-stage training and fusion effects.}
+\label{tab:b32cost}
+\end{table}
+
+Within Standard Batch, caption weighting adds 577 net top-1 hits and
+$1.039\pp$ at Recall@1. Within Large Batch, it adds 429 net hits and
+$0.772\pp$. Moving from Standard Batch to Large Batch reduces elapsed
+training time by a factor of about 3.25 per arm and raises reserved VRAM
+substantially. For the caption-weighted system, Recall@1 changes by only
+$+0.049\pp$ across batch recipes, while Recall@5 and Recall@10 each decrease
+by about $0.275\pp$. This indicates a throughput gain in the reported runs.
+The change in memory use alone gives little information about the test ranks.
+
+In the Large Batch run, the scoring stage takes 0.362\,s with mean pooling and
+3.280\,s with caption weighting. Complete test time increases from
+30.29\,s to 31.88\,s. The direction of this scoring cost is consistent with
+the B/16 archive. Only aggregate B/32 summaries are available for the two
+A6000 recipes, so the report uses the fully paired B/16 evidence for
+per-category, uncertainty, and error analysis.
+
+\clearpage
+\input{compute_cost}
+\clearpage
+\section{Analysis and Error Analysis}
+\subsection{Modality support and conflict}
+We purposefully selected examples from paired gains, losses, shared hits, and
+shared misses. Each pictured clip shows the 16 frames sampled by the B/16
+evaluation. The rank in each sheet refers to the annotated target.
+
+\paragraph{A learned-pooling gain.}
+Query 188401 describes a soccer player controlling the ball in pink shorts. Both
+the clothing and the soccer action are visible in the annotated clip. The mean
+arm retrieves a child on grass at rank one, while the learned arm ranks the
+annotated clip first. The example is consistent with improved use of a distinctive
+visual cue. Figure~\ref{fig:soccer} shows the target and competing top result.
+
+\begin{figure}[H]
+\centering
+\retrievalsheet{.94\linewidth}{query_188401.jpg}
+\caption{Soccer query: target rank improves from 4 to 1.}
+\label{fig:soccer}
+\end{figure}
+
+\paragraph{A learned-pooling loss.}
+Query 159812 describes making a paper airplane. The target shows folding.
+The learned arm retrieves a clip showing a finished plane being handled or flown.
+The object looks relevant, but the action differs. Figure~\ref{fig:paper}
+shows how the target's rank falls despite explicit object evidence.
+
+\begin{figure}[H]
+\centering
+\retrievalsheet{.94\linewidth}{query_159812.jpg}
+\caption{Paper-plane query: target rank falls from 1 to 4.}
+\label{fig:paper}
+\end{figure}
+
+\clearpage
+\subsection{Shared hits and caption conflict}
+\paragraph{Both modalities support the match.}
+In query 189370, the woman's red clothing, eggs, bowl, and mixer provide
+multiple consistent cues. Both arms retrieve the annotated clip at rank one.
+
+\begin{figure}[H]
+\centering
+\retrievalsheet{.94\linewidth}{query_189370.jpg}
+\caption{Both methods rank the egg-whipping clip first.}
+\label{fig:eggs}
+\end{figure}
+
+\paragraph{The annotation conflicts with the RGB.}
+Query 175997 describes a reality TV scene. The annotated clip
+shows a dermatology presentation across the decoded frames. Both models retrieve
+a studio entertainment scene, which is visually closer to the caption, although its
+exact genre is uncertain. Both count as misses under the fixed annotation.
+
+\begin{figure}[H]
+\centering
+\retrievalsheet{.94\linewidth}{query_175997.jpg}
+\caption{A reality-TV caption is paired with a dermatology lecture.}
+\label{fig:conflict}
+\end{figure}
+
+\clearpage
+\subsection{Difficult-correct and competing-action examples}
+Figure~\ref{fig:cooking} shows a learned-only top-1 hit where both videos
+contain visually similar ingredients. The caption describes stirring orange
+paste into tomato sauce in a skillet. The annotated clip shows a utensil
+mixing a pale orange ingredient into red sauce. The competing mean-pooling
+result shows sauce being applied to pizza. The similarity in color and
+ingredients makes it a plausible distractor. The localized evidence of
+mixing in the pan is the main difference visible in the contact sheet.
+
+\begin{figure}[H]
+\centering
+\retrievalsheet{.91\linewidth}{query_162472.jpg}
+\caption{Skillet query: target rank improves from 4 to 1.}
+\label{fig:cooking}
+\end{figure}
+
+In Figure~\ref{fig:escape}, the caption describes a cartoon girl escaping
+from a trap. The annotated sequence includes a bound character and a later
+state where she appears free. The competing learned retrieval depicts
+cartoon characters in danger. The distinction depends on an outcome visible
+late in the target sequence. This is a case where shared visual style and
+objects provide weak evidence unless the action is represented.
+
+\begin{figure}[H]
+\centering
+\retrievalsheet{.91\linewidth}{query_172272.jpg}
+\caption{Cartoon escape: target rank falls from 1 to 4.}
+\label{fig:escape}
+\end{figure}
+
+\clearpage
+\subsection{Shared misses and ambiguous relevance}
+The snake query in Figure~\ref{fig:snake} asks for catching rather than
+the presence of a snake. The sampled frames show a person and a snake near
+a tape measure, but provide limited visual evidence of the catch itself.
+Both approaches rank a clip showing visible snake handling first. The learned
+system moves the target from rank 14 to 12, leaving it outside the top 10.
+
+\begin{figure}[H]
+\centering
+\retrievalsheet{.81\linewidth}{query_140461.jpg}
+\caption{Snake query: the catch is unclear in sampled frames.}
+\label{fig:snake}
+\end{figure}
+
+For the band query in Figure~\ref{fig:band}, the annotated clip and both
+retrieved alternatives show cues of a musical performance. The wording
+gives no song title or visible distinction that could narrow the search.
+Under the clip-ID metric both alternative top results are errors. A human
+relevance assessment could accept several results for this caption.
+
+\begin{figure}[H]
+\centering
+\retrievalsheet{.81\linewidth}{query_140201.jpg}
+\caption{Band query: multiple clips fit the description.}
+\label{fig:band}
+\end{figure}
+
+\clearpage
+\subsection{Error patterns}
+Both arms miss at rank one on 36,169 of 55,544 queries (65.12\%). The following
+patterns arise in the reviewed cases. Their overlap makes a full-test breakdown
+by cause unavailable.
+
+\begin{itemize}
+\item \textbf{Object match with action mismatch.}
+  The paper-plane example shows that the depicted object can dominate the action.
+  A temporal encoder or motion-sensitive features could help distinguish making
+  a plane from flying it.
+\item \textbf{Brief or obscured events.}
+  For query 140461, the target samples show a snake and a tape measure, but the
+  catch is unclear. Both models retrieve a clip with visible snake handling.
+  Denser or event-adaptive sampling could expose evidence that uniform sampling misses.
+\item \textbf{Ambiguous wording and missing audio.}
+  Query 140201 describes a band performing a song. The target and both top
+  results show performance cues. Across the test set, 9.79\% of queries share
+  normalized wording with another clip. Multiple judged positives could make
+  this type of evaluation more informative.
+\item \textbf{Pair conflict.}
+  The reality-TV case illustrates how annotation noise can penalize plausible
+  retrieval. Verified relevance judgments for sampled shared misses would help
+  estimate how often this happens.
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\begin{tabularx}{\linewidth}{@{}l X rr@{}}
+\toprule
+Query ID & Evidence observed & Mean & Caption-weighted\\
+\midrule
+188401 & Pink shorts, ball, and pitch distinguish the target. & 4 & 1\\
+162472 & Mixing in a pan distinguishes the target from pizza sauce. & 4 & 1\\
+159812 & Finished paper plane appears in the wrong top result. & 1 & 4\\
+172272 & The escape becomes apparent late in the target clip. & 1 & 4\\
+189370 & Clothing and mixing activity jointly support the target. & 1 & 1\\
+175997 & Dermatology lecture conflicts with the reality-TV caption. & 1,243 & 1,456\\
+140461 & Snake is visible, while the actual catch is unclear. & 14 & 12\\
+140201 & Target and retrieved alternatives show band performance. & 23 & 27\\
+\bottomrule
+\end{tabularx}
+\caption{Prediction-linked examples and annotated target ranks.}
+\end{table}
+
+\subsection{Interpreting the visual evidence}
+The examples come from four different groups in the paired analysis. Their
+purpose is to explain mechanisms that could produce a gain or loss. The
+examples were selected for legibility and variety, so their distribution
+cannot estimate the prevalence of each error type. The full-evaluation shared
+miss rate, the caption-overlap rate, and the category-balanced review have
+distinct denominators.
+
+The visible cues also do not establish what drove a model's ranking. A
+caption-conditioned scorer can exploit an aligned frame, but different
+weights in the fine-tuned encoder may also affect the score. A separate
+intervention, such as replacing a candidate frame or perturbing the action
+word while holding the checkpoint fixed, would be needed to isolate those
+mechanisms. The paired examples establish the observed ordering and
+the relevant visible evidence.
+

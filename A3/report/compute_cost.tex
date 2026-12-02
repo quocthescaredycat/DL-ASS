@@ -1,0 +1,67 @@
+\subsection{Compute cost and practical trade-off}
+\label{sec:compute}
+B/16 runs used Python 3.12.10, PyTorch 2.9.1+cu126, CUDA 12.6, Torchvision
+0.24.1+cu126, Transformers 4.57.6 and PyAV 19.0.2. Training used four loader
+workers and activation checkpointing. Full-test evaluation used four gallery
+clips per encoding batch, 128 captions per query batch, and 128 gallery entries
+per scoring chunk. The gallery embeddings are rebuilt from cached RGB during
+each measured test pass.
+
+\begin{table}[H]
+\centering
+\begin{tabularx}{\linewidth}{@{}Xrrrrr@{}}
+\toprule
+Configuration & Parameters & Epoch & Train (s) & Test (s) & Test VRAM (GiB)\\
+\midrule
+M2 video-only & 11,966,272 & 10/15 & 4,055.32 & 123.97 & 0.84\\
+M2 text-only & 23,224,064 & 13/18 & 2,878.68 & 272.32 & 0.35\\
+M2 B/32 fine-tuned mean & 151,277,313 & 4/5 & 3,638.88 & 168.61 & 1.78\\
+B/16 fine-tuned mean & 149,620,737 & 15/15 & 5,236.03 & 142.15 & 1.52\\
+B/16 fine-tuned learned & 149,620,739 & 14/15 & 5,252.43 & 144.59 & 1.61\\
+\bottomrule
+\end{tabularx}
+\caption{Main configurations, checkpoint epochs, and compute.}
+\label{tab:compute}
+\end{table}
+
+The epoch column lists the selected and total epochs. Test measures evaluator
+wall time, and VRAM is peak reserved GPU memory. The M2 measurements use a
+GTX 1660 SUPER and PyTorch 2.9.1+cu128 with CUDA 12.8. Their query tasks, cache
+conditions, and hardware differ, which limits direct timing comparisons.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lrrrr}
+\toprule
+Pooling & Gallery (s) & Queries (s) & Scoring (s) & Train VRAM (GiB)\\
+\midrule
+Mean & 129.55 & 11.79 & 0.379 & 10.55 / 11.31\\
+Learned & 129.41 & 11.45 & 3.107 & 10.55 / 11.31\\
+\bottomrule
+\end{tabular}
+\caption{B/16 full-test timing and peak training memory.}
+\end{table}
+
+Training VRAM is allocated/reserved. The two added scalars barely change
+training memory. Learned pooling requires per-caption scores against individual
+frames, increasing the scoring time by about $8.2\times$. Gallery encoding
+dominates this test pass, so wall time rises by 1.7\%. A service that precomputes
+gallery embeddings would expose more of the scoring cost. These timings
+describe complete gallery passes and leave individual query latency unmeasured.
+
+\subsection{Gallery representation and deployment cost}
+For the B/16 test gallery, one FP32 512-dimensional embedding per clip
+occupies about 5.84\,MiB. Keeping 16 such vectors per clip requires about
+93.44\,MiB for the frame embedding tensor alone. These sizes follow from
+$2{,}990\times512\times4$ bytes for the mean gallery and 16 times that
+amount for the frame gallery. They exclude all model weights, scoring
+intermediates, and allocator overhead. The measured test memory in
+Table~\ref{tab:compute} includes more of the GPU workload.
+
+A gallery can be encoded offline and reused across queries. Mean pooling
+supports indexing each clip with one fixed vector. A caption-weighted score
+has to reference its frames for each query. One practical follow-up would
+use mean pooling for candidate generation and evaluate caption weighting
+only on a shortlist. It would require its own cutoff, error, and time
+analysis because a relevant clip lost during candidate generation cannot
+be recovered later.

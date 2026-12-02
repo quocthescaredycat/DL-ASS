@@ -1,0 +1,112 @@
+\section{Experimental Design}
+\subsection{Training settings and checkpoint selection}
+The M2 unimodal runs start with ImageNet ResNet-18 or pretrained MiniLM.
+The M2 paired baseline initializes both encoders and both projections from
+native CLIP B/32 and then fine-tunes the complete model. In the M3 B/16
+comparison, both arms start again from the same native B/16 snapshot.
+They fine-tune the full image and text encoders with paired supervision,
+and the learned arm additionally updates its two fusion scalars.
+
+\begin{table}[H]
+\centering
+\begin{tabularx}{\linewidth}{@{}X l l l@{}}
+\toprule
+Setting & M2 unimodal & M2 CLIP B/32 & M3 CLIP B/16\\
+\midrule
+Physical batch, clips & 32 & 24 & 32\\
+Sampled frames & 8 for video & 8 & 16\\
+Active encoder learning rate & $10^{-5}$ & $10^{-6}$ &
+  vision $10^{-5}$, text $5\cdot10^{-6}$\\
+Projection learning rate & $10^{-3}$ & $10^{-5}$ & $10^{-5}$\\
+Weight decay & $10^{-4}$ & $10^{-2}$ & $10^{-2}$\\
+Configured epoch cap & 30 & 5 & 15\\
+Selection measure & Validation R@1 & Validation R@1 & Validation R@1\\
+GPU & GTX 1660 SUPER & GTX 1660 SUPER & RTX A6000\\
+\bottomrule
+\end{tabularx}
+\caption{Main training settings.}
+\end{table}
+
+For B/16, AdamW uses a base rate of $10^{-4}$ for the learned fusion scalars.
+Biases, normalization parameters, and CLIP's logit scale are excluded from
+weight decay. Gradients are clipped at norm 1.0. Cosine scheduling follows
+5\% warmup and reaches 5\% of the base rate. Training uses BF16 autocasting
+with TF32 enabled where supported. Evaluation uses FP32. A full training
+batch of 32 clips takes one optimizer step. The profiled recipe uses
+activation checkpointing and four data-loader workers.
+
+Both arms use seed 42, the same caption rotation and frame budget, and a
+15-epoch cap. Early stopping can begin after epoch five with patience four.
+The run selects maximum full-gallery validation Recall@1, taking the earliest
+epoch in a tie. Validation contains 9,210 captions and 497 candidates for
+caption-to-video retrieval. Both B/16 arms use the full epoch budget.
+
+\subsection{Two-stage B/32 initialization}
+The A6000 B/32 runs use a shared starting point for their mean and learned
+arms. The first stage adapts mean-pooled B/32 to the retrieval task. The
+second stage starts each arm from that stage's selected checkpoint and
+fine-tunes it for three matched epochs. The zero-initialized gate keeps
+the initial scores the same when the learned branch is created. The mean
+arm receives the same extra training opportunity. This makes the within-recipe
+comparison informative about changing pooling during those three epochs.
+
+The original and tuned B/32 recipes retain the same backbone and eight-frame
+input. Their hardware profiles and batch settings can alter the number of
+in-batch negatives and optimizer steps, even with the same epoch counts.
+The tuned results therefore measure a recipe change. B/16 uses a different
+pretrained image encoder and a larger frame budget. We evaluate its fusion
+effect using its own matched control.
+
+\clearpage
+\subsection{Evaluation measures and paired uncertainty}
+For the annotated target rank $r_q$ of query $q$ among $G$ candidates,
+\begin{equation}
+  R@K = \frac{100}{N}\sum_{q=1}^{N}\mathbf{1}(r_q\le K),
+  \qquad
+  \mathrm{MedR} = \operatorname{median}_{q=1,\ldots,N} r_q .
+\end{equation}
+Recall@1 answers whether the first candidate is the annotated clip. Recall@5
+and Recall@10 estimate how often it appears in a short list. Median rank
+describes the middle query and can stay constant while many other ranks shift.
+Mean rank and the cumulative rank curve help examine the tail. Exact ties
+use gallery order. All primary recall entries in the results are percentages.
+Differences between recall values are percentage points.
+
+Let $h_{q,L}$ and $h_{q,M}$ be the top-$K$ indicators for learned and mean.
+The paired difference is the average of $h_{q,L}-h_{q,M}$. The same caption
+can be a win for both methods, a miss for both, or a hit exclusive to one
+method. This quantity is recoverable from the exclusive-hit columns.
+For uncertainty, we sample source IDs with replacement and keep their complete
+sets of clips, queries, and paired indicators together. Each draw recomputes
+the query-weighted difference using its own query count. The 2.5th and 97.5th
+percentiles across 20,000 draws give the interval. The bootstrap describes
+sampling uncertainty for the trained pair and the observed source population.
+
+\subsection{Comparison hypotheses and controls}
+\textbf{Within-modality diagnostics.}
+Check whether the RGB encoder can match segments and whether the text encoder
+can match alternate descriptions of a clip. The candidate count stays at 2,990,
+while each task uses its own query and target definitions. We use recall and rank
+within each task to characterize that signal.
+
+\textbf{Pretraining and paired fine-tuning.}
+Test whether updating B/16 on paired caption--clip examples improves mean pooling
+over the native pretrained model. The 16-frame rule, target labels, and test
+gallery stay fixed. The change is the learned weights, and the primary measure
+is the signed difference in held-out Recall@1. We also include B/32 zero-shot and
+M2 fine-tuned B/32 to document the earlier baseline progression.
+
+\textbf{Controlled fusion ablation.}
+Test whether a caption-conditioned residual improves the B/16 score.
+Hold the pretrained initialization, manifests, frame count, seed, loss,
+optimizer budget, and checkpoint selection rule fixed. The learned arm adds
+its own two parameters and a learning rate for them. Encoder weights are
+updated in each arm, so the comparison measures using the scoring component
+through both training and inference. A positive interval entirely above zero
+would support a reliable top-1 gain for the fixed pair on this test population.
+
+\textbf{Hardware recipe comparison.}
+Compare the original and tuned eight-frame B/32 recipes using the supplied
+summaries. Consider training wall time and reserved VRAM with retrieval
+quality. Timing covers the second-stage arm where reported. The full
+B/16 archive supports more detailed checks than the aggregate B/32 summaries.

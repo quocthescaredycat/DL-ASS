@@ -1,0 +1,166 @@
+\clearpage
+\section{Dataset and Exploratory Analysis}
+\label{sec:dataset}
+\subsection{Retrieval unit and annotation mapping}
+Text-to-video retrieval lets a user find a clip without knowing its title or file name.
+Given an English caption $q$ and a gallery $\mathcal{V}$ of short clips, the system
+assigns a score $S(q,v)$ to each clip and returns clip IDs sorted by decreasing
+score. The prediction unit is one caption query. The positive target for evaluation is
+the annotated clip ID. Several clips can fit the same description, and some details
+depend on a short action, sequence order, or sound absent from the input.
+We ask whether caption-conditioned weighting of RGB frames improves retrieval over mean pooling.
+
+\subsection{Dataset and split integrity}
+MSR-VTT-10K v1.0 contains web-video clips with English descriptions written by
+crowd workers who viewed the corresponding clips \cite{msrvtt}. We used the original
+train, validation, and test annotations with their official split labels. The mirrored
+MP4 archive occupies 2.19\,GB. The train/validation JSON and compressed test
+annotations occupy about 17.2\,MB combined. The decoded files are $298\times224$ RGB
+at 3\,FPS. The video mirror omitted a dataset license, and the original media and
+annotation terms remain unverified. The reproduction appendix lists pinned sources.
+
+We joined captions to clips by \texttt{video\_id} and audited source-video IDs for
+overlap. All captions for a clip and all retained clips from each source belong to
+one split. We kept the official splits without re-stratifying or sampling a training
+subset. We removed a repeated training source interval (\texttt{video3161}, duplicate
+of \texttt{video2851}) and its 20 captions. Within each clip we removed 14,643
+repeated captions after case and whitespace normalization. Training shuffles,
+sampling diagnostics, and resampling use seed 42.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lrrrrr}
+\toprule
+Split & Sources & RGB clips & Pairs & Missing RGB & Invalid captions\\
+\midrule
+Train & 4,668 & 6,512 & 120,583 & 0 & 0\\
+Validation & 361 & 497 & 9,210 & 0 & 0\\
+Test & 2,151 & 2,990 & 55,544 & 0 & 0\\
+\midrule
+Total & 7,180 & 9,999 & 185,337 & 0 & 0\\
+\bottomrule
+\end{tabular}
+\caption{Retained clips and caption pairs.}
+\label{tab:splits}
+\end{table}
+
+\subsection{Exploratory data analysis}
+Clips span 10--30 seconds (median 13). Each clip has 11--20 retained captions
+(median 19). All 20 category IDs occur in each split. Category 3 accounts for
+1,108 clips (11.1\%), and category 15 for 159 (1.6\%), so the pooled recalls reflect
+an uneven mixture of categories. The required RGB and text are present in every
+retained pair (0\% missing in each modality). The audit found zero audio streams in
+9,999 retained files. That limits visual verification of speech, songs, and commentary.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=.86\linewidth]{category_counts.pdf}
+\caption{Retained clips by category and split.}
+\label{fig:categories}
+\end{figure}
+
+\clearpage
+\subsection{Caption length and pair quality}
+B/16 token counts include start and end tokens before padding. Across 185,337
+captions, the mean length is 9.409 whitespace-delimited words and 11.669 CLIP tokens.
+The longest caption is 76 tokens, within the model's 77-token limit.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lrrrrr}
+\toprule
+Split & Median words & P95 words & Median tokens & P95 tokens & Max tokens\\
+\midrule
+Train & 9 & 18 & 11 & 20 & 76\\
+Validation & 8 & 18 & 11 & 20 & 54\\
+Test & 9 & 18 & 11 & 20 & 70\\
+\bottomrule
+\end{tabular}
+\caption{Caption length before padding.}
+\end{table}
+
+We used a seed-42 visual review of 100 pairs with two train, one validation, and
+two test pairs per category. Four spaced frames per pair were inspected, with
+full-clip frame checks in two unresolved cases. The AI-assisted review found
+60 supported pairs, 39 ambiguous pairs, and one likely mismatch. A supported pair
+shows the central description. An ambiguous pair leaves a material part of the
+caption uncertain from RGB. A likely mismatch consistently shows an incompatible
+scene. The sample is category-balanced, so these totals describe the reviewed
+sample. The likely mismatch (\texttt{video7633}) remained in the fixed test set.
+Across the full test set, 1,464 normalized caption strings occur for more than one
+clip, covering 5,440 queries (9.79\%).
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lrrrr}
+\toprule
+Split & Reviewed & Supported & Ambiguous & Likely mismatch\\
+\midrule
+Train & 40 & 22 & 18 & 0\\
+Validation & 20 & 12 & 8 & 0\\
+Test & 40 & 26 & 13 & 1\\
+\midrule
+Total & 100 & 60 & 39 & 1\\
+\bottomrule
+\end{tabular}
+\caption{Visual review verdicts by split.}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=.84\linewidth]{caption_lengths.pdf}
+\caption{Caption word counts by split.}
+\label{fig:captionlength}
+\end{figure}
+
+The distributions in Figure~\ref{fig:captionlength} have similar shapes.
+In the test set, 8,604 captions have at most five words (15.49\%), and
+1,754 contain 20 or more words (3.16\%). Short descriptions provide fewer
+opportunities to distinguish similar videos, but a short caption can still
+contain a distinctive object or visual action. We did not treat caption length
+as a measure of annotation quality.
+
+\clearpage
+\subsection{Preprocessing and example batch}
+The B/16 recipe selects 16 frames at rounded, equally spaced decoded-frame indices
+from the first to last RGB frame. Training and evaluation use the same rule.
+The loader reads cached uint8 RGB and rotates four captions per clip in
+sentence-ID order using the epoch index. No visual augmentation is applied.
+The model crops the central $224\times224$ region, scales pixels to $[0,1]$, and
+normalizes channels with the pretrained CLIP processor statistics. The native CLIP
+tokenizer adds special tokens, pads to the longest sequence in each batch, and
+creates a padding mask.
+
+A full training batch contains 32 distinct clips and 128 captions. The cached RGB
+batch is $32\times16\times224\times298\times3$, and the prepared vision encoder
+input is $512\times3\times224\times224$. Text IDs and masks are $128\times L$
+with $L\le77$. The positive mask is $32\times128$ and has four positives per
+video. The final batch retains the remaining 16 clips. Figure~\ref{fig:batch}
+shows the first clip in a reconstruction of the seed-42 epoch-one batch.
+Its caption IDs are 63320--63323, including \emph{a horse is talking}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=.88\linewidth]{training_batch_rgb.jpg}
+\caption{Cropped training frames from \texttt{video5200}.}
+\label{fig:batch}
+\end{figure}
+
+\subsection{Sampling, caption rotation, and data validity}
+For a decoded clip with $N$ frames, sample index $i$ is
+$\operatorname{round}[i(N-1)/(F-1)]$, where $i=0,\ldots,F-1$.
+For \texttt{video5200}, $N=44$ and $F=16$. The rounded indices are
+\texttt{0, 3, 6, 9, 11, 14, 17, 20, 23, 26, 29, 32, 34, 37, 40, 43}.
+This reproduces the visual context seen by the encoder after cropping. The example
+also shows why RGB/text validity is more specific than confirming that both
+files exist. Some associated captions emphasize singing or talking, while the
+silent RGB only supports visual cues such as the characters and their actions.
+
+The four captions for a training clip begin at the offset
+$4e\bmod n_v$ in sentence-ID order, where $e$ is the zero-based epoch and $n_v$
+is the number of retained captions. The selection wraps at the last caption.
+Every clip has at least 11 retained annotations. Over the 15-epoch budget
+each arm visits all captions, as confirmed by the run coverage counter.
+At validation and test time the evaluator uses all retained queries. The category
+inventory in Appendix~\ref{app:inventory} records the populations used for the
+per-category analysis.
