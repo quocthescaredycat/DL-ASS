@@ -1,6 +1,8 @@
 # Assignment 3 · MSR-VTT video–text retrieval
 
-[Milestone 2 results](../assignment3.html#m2) · [Experiment log](../experiment_log.md)
+[Assignment page](https://quocthescaredycat.github.io/DL-ASS/assignment3.html) ·
+[Final report](G09_A3_Report.pdf) · [Milestone 2 results](../assignment3.html#m2) ·
+[Experiment log](../experiment_log.md)
 
 ## M2 submission
 
@@ -14,9 +16,9 @@ The draft reports three seed-42 models on the official test split. Each gallery 
 
 The ResNet-18 + MiniLM reference and zero-shot CLIP use the same caption-to-video task as fine-tuned CLIP. The page gives the measured results and explains which comparisons share the same queries.
 
-## Run the M3 CLIP fusion experiment on the Linux VM
+## Run the ViT-B/32 fusion comparisons on Linux
 
-From a fresh checkout of the training branch, run:
+From the repository root, run:
 
 ```bash
 bash A3/run_a6000.sh
@@ -72,10 +74,13 @@ Each run saves `best.pt` and `last.pt` under `<output-root>/<experiment>/seed_42
 
 ## ViT-B/16 on GPU 1
 
-Use the `codex/a3-a6000-b16` branch in a separate checkout from the ViT-B/32 branch.
+Use the source revision recorded in the report in a separate checkout.
 
 ```bash
-git clone --branch codex/a3-a6000-b16 https://github.com/quocthescaredycat/DL-ASS.git DL-ASS-B16 && cd DL-ASS-B16 && bash A3/run_a6000_b16.sh
+git clone https://github.com/quocthescaredycat/DL-ASS.git DL-ASS-B16
+cd DL-ASS-B16
+git checkout --detach a6c7760ccfadf9fd69aa7fffbf8de17a436cf20d
+bash A3/run_a6000_b16.sh
 ```
 
 The default physical GPU index is 1. On the same GPU, run after the existing B/32 job has freed its VRAM. The runner verifies the six existing MSR-VTT manifests and uses the pinned native OpenAI ViT-B/16 snapshot. It profiles physical batches of 32, 64 and 128 with 8 and 16 frames, does 50 optimizer steps per viable pilot after a two-step screen, and benchmarks the cached RGB loader. It prefers a viable 16-frame recipe and enables activation checkpointing if the 16-frame candidates require it. It maintains full video coverage through the final training batch.
@@ -114,7 +119,7 @@ gradients across physical batches. Negatives are drawn within each physical batc
 
 ## Archived PairDX proposal
 
-The earlier PairDX proposal explored six-class medical image–caption classification. Its editable source and PDF are archived here. To rebuild the PDF on Windows with Arial installed, run the following commands from the repository root. [Proposal source](proposal.md) · [Proposal PDF](G09_A3_M1_Proposal.pdf)
+The earlier PairDX proposal explored six-class medical image–caption classification. Its PDF is archived here. To rebuild it on Windows with Arial installed, use the linked source revision and run the following commands from its repository root. [Proposal source](https://github.com/quocthescaredycat/DL-ASS/blob/5c3761dd5e4c4e1abd7e3c2d12770e89296c0446/A3/proposal.md) · [Proposal PDF](G09_A3_M1_Proposal.pdf)
 
 ```powershell
 python -m pip install reportlab

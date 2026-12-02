@@ -12,8 +12,10 @@ for the shared data pipeline, training loop, and model guides.
 Assignment 2's notebook-first full-waveform preparation, training, saved-run
 metadata and evaluation instructions are in [A2/README.md](A2/README.md).
 
-Assignment 3 uses MSR-VTT for video–text retrieval. The M2 draft reports two
-unimodal baselines and simple fusion. [M2 results](assignment3.html#m2) ·
+Assignment 3 uses MSR-VTT for video–text retrieval. The final milestone compares
+mean pooling and caption-weighted fusion with CLIP ViT-B/16.
+[Assignment page](https://quocthescaredycat.github.io/DL-ASS/assignment3.html) ·
+[Final report](A3/G09_A3_Report.pdf) ·
 [Setup and reproduction commands](A3/README.md)
 
 ```
