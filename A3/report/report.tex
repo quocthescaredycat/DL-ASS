@@ -1,0 +1,160 @@
+% Compile from this directory with tectonic report.tex.
+\documentclass[10pt,a4paper]{article}
+\usepackage[left=20mm,right=20mm,top=27mm,bottom=22mm,headheight=26pt,headsep=10pt]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,booktabs,tabularx,array,graphicx}
+\usepackage{fancyhdr,microtype,enumitem,caption,float,lastpage}
+\usepackage[titles]{tocloft}
+\usepackage[hidelinks]{hyperref}
+\usepackage{bookmark}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\setlength{\emergencystretch}{2em}
+\renewcommand{\arraystretch}{1.16}
+\setlist{nosep,leftmargin=1.5em}
+\captionsetup{font=small,labelfont=bf,labelsep=period}
+\captionsetup[table]{position=bottom}
+\captionsetup[figure]{position=bottom}
+\setcounter{tocdepth}{2}
+\renewcommand{\contentsname}{Table of Contents}
+\renewcommand{\thesection}{\Roman{section}}
+\renewcommand{\thesubsection}{\arabic{section}.\arabic{subsection}}
+\setlength{\cftsecnumwidth}{2.6em}
+\setlength{\cftsubsecindent}{2.6em}
+\setlength{\cftbeforesecskip}{.35em}
+\graphicspath{{figures/}}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\bfseries Vietnam National University -- Ho Chi Minh City\\
+Ho Chi Minh City University of Technology}
+\fancyfoot[L]{\scriptsize\ttfamily CO3133 -- HK261 \quad Team G-09}
+\fancyfoot[R]{\scriptsize Page \thepage/\pageref*{LastPage}}
+\renewcommand{\headrulewidth}{.4pt}
+\renewcommand{\footrulewidth}{.4pt}
+\hypersetup{pdftitle={MSR-VTT Text-to-Video Retrieval},
+pdfauthor={Nguyen Vu Long; Le Phuoc Vu; Nguyen Hoang Quoc},
+pdfsubject={CO3133 Assignment 3, Milestone 3 Final Report}}
+\newcommand{\repo}{https://github.com/quocthescaredycat/DL-ASS}
+\newcommand{\runcommit}{a6c7760ccfadf9fd69aa7fffbf8de17a436cf20d}
+\newcommand{\pp}{\,\text{pp}}
+\newcommand{\stepbox}[1]{\fbox{\strut #1}}
+\newcommand{\reportpart}[1]{\par\noindent{\small\bfseries #1}\par}
+% The run's 1120-pixel-wide contact sheets put query text in the top 45 pixels.
+% Show that strip after the frames at the same scale.
+\newsavebox{\retrievalimage}
+\newlength{\retrievalstripheight}
+\newlength{\retrievalpanelsheight}
+\newcommand{\retrievalsheet}[2]{%
+  \begingroup
+  \sbox{\retrievalimage}{\includegraphics{#2}}%
+  \setlength{\retrievalstripheight}{\dimexpr\wd\retrievalimage/1120*45\relax}%
+  \setlength{\retrievalpanelsheight}{\dimexpr\ht\retrievalimage-\retrievalstripheight\relax}%
+  \edef\retrievalpanels{\noexpand\includegraphics
+    [width=#1,trim={0pt 0pt 0pt \the\retrievalstripheight},clip]{#2}}%
+  \edef\retrievalquery{\noexpand\includegraphics
+    [width=#1,trim={0pt \the\retrievalpanelsheight\space 0pt 0pt},clip]{#2}}%
+  \leavevmode\vbox{\offinterlineskip
+    \hbox{\retrievalpanels}\hbox{\retrievalquery}}%
+  \endgroup
+}
+\makeatletter
+\newcommand{\tablerows}[1]{\@@input figures/#1.tex }
+\makeatother
+
+\begin{document}
+\hypersetup{pageanchor=false}
+\begin{titlepage}
+\centering
+{\large VIETNAM NATIONAL UNIVERSITY, HO CHI MINH CITY\par}
+\vspace{4pt}
+{\large\bfseries HO CHI MINH CITY UNIVERSITY OF TECHNOLOGY\par}
+\vspace{4pt}
+{\normalsize FACULTY OF COMPUTER SCIENCE AND ENGINEERING\par}
+\vspace{1.15cm}
+\includegraphics[width=3cm]{hcmut-logo.png}\par
+\vspace{1.05cm}
+{\large Deep Learning and Its Applications (CO3133)\par}
+\vspace{.65cm}
+\rule{.91\textwidth}{.4pt}\par
+\vspace{.5cm}
+{\Large\bfseries ASSIGNMENT 3\par}
+\vspace{.45cm}
+{\LARGE\bfseries MSR-VTT Text-to-Video Retrieval\par}
+\vspace{.3cm}
+{\large Caption-Conditioned Frame Pooling with CLIP\par}
+\vspace{.35cm}
+{\normalsize Milestone 3 Final Report\par}
+\vspace{.5cm}
+\rule{.91\textwidth}{.4pt}\par
+\vspace{1cm}
+\begin{tabular}{ll}
+\textbf{Instructor} & Le Thanh Sach\\
+\textbf{Class / Group} & CC01 / G-09\\[8pt]
+\textbf{Student} & \textbf{Student ID}\\
+Nguyen Vu Long & 2352696\\
+Le Phuoc Vu & 2353341\\
+Nguyen Hoang Quoc & 2353027\\
+\end{tabular}
+\vfill
+{Ho Chi Minh City, December 2026\par}
+\end{titlepage}
+
+\pagenumbering{roman}
+\hypersetup{pageanchor=true}
+\section*{Abstract}
+\addcontentsline{toc}{section}{Abstract}
+We study whether caption-conditioned frame weighting improves retrieval of short videos
+from English captions. We use MSR-VTT-10K with 9,999 retained clips and 185,337
+caption--clip pairs after removing duplicate annotations and one repeated training
+interval. We report video-only and text-only retrieval diagnostics, a fine-tuned mean-pooled
+CLIP ViT-B/32 baseline, and a controlled ViT-B/16 fusion comparison. The B/16 arms
+start from the same pretrained model and fine-tune both encoders on 16 frames per clip.
+They differ in whether the score includes a learned caption-conditioned frame term.
+
+Across 55,544 test captions and 2,990 candidate clips, mean and learned B/16 reach
+32.241\% and 32.428\% Recall@1. The learned arm reaches 57.794\% Recall@5,
+68.004\% Recall@10, and median rank 4. It gains 1,467 top-1 hits and loses 1,363
+relative to mean pooling. The 95\% paired source-bootstrap interval for the
+0.187 percentage-point Recall@1 difference spans zero. Learned pooling takes
+3.107\,s for scoring compared with 0.379\,s for mean pooling, while complete test time
+rises from 142.15\,s to 144.59\,s.
+
+Examples from the held-out rankings show why the effect goes both ways. Frame
+weighting helps with a distinctive appearance cue in a soccer clip, while a similar
+object can lead it to retrieve a completed paper plane when the caption describes
+making one. A caption paired with an incompatible clip illustrates a limitation of
+evaluating against a single annotated target.
+
+\textbf{Keywords:} MSR-VTT, text-to-video retrieval, CLIP, multimodal fusion,
+contrastive fine-tuning.
+
+\clearpage
+\begingroup
+\small
+\setlength{\parskip}{0pt}
+\tableofcontents
+\endgroup
+\clearpage
+\phantomsection
+\addcontentsline{toc}{section}{List of Figures}
+\listoffigures
+\clearpage
+\phantomsection
+\addcontentsline{toc}{section}{List of Tables}
+\listoftables
+\clearpage
+\pagenumbering{arabic}
+\input{introduction}
+\input{problem_data}
+\clearpage
+\input{methodology}
+\clearpage
+\input{experimental_design}
+\clearpage
+\input{results}
+\clearpage
+\input{reproducibility}
+\clearpage
+\input{appendix_data}
+\end{document}

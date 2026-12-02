@@ -14,6 +14,22 @@ The draft reports three seed-42 models on the official test split. Each gallery 
 
 The ResNet-18 + MiniLM reference and zero-shot CLIP use the same caption-to-video task as fine-tuned CLIP. The page gives the measured results and explains which comparisons share the same queries.
 
+## Run the M3 CLIP fusion experiment on the Linux VM
+
+From a fresh checkout of the training branch, run:
+
+```bash
+bash A3/run_a6000.sh
+```
+
+The runner selects physical GPU 1 by UUID and checks native CUDA BF16. The Linux VM needs an NVIDIA driver compatible with PyTorch's CUDA 12.6 wheel, Bash, Git, curl, `flock`, internet access, and about 65 GiB free in the checkout filesystem. It reuses previously downloaded assets. A fresh checkout downloads about 7.5 GB of pinned dataset and model assets in addition to the Python/CUDA dependencies. All generated files stay under `output/a3/`.
+
+The runner recreates the M2 mean-pooled CLIP initialization from pinned OpenAI weights, then fine-tunes two branches for three matched epochs from the validation-selected checkpoint. Both use eight frames and seed 42. The learned branch adds a caption-conditioned frame score to the original mean-pooled score. Its initial score matches the control. The two branches select checkpoints on validation Recall@1 before the runner evaluates the full test gallery. If you have copied the original M2 `best.pt` to the VM, set `A3_INIT_CHECKPOINT=/absolute/path/to/best.pt` before the command to use it and skip reconstruction. The checkpoint must match the split and pretrained input hashes.
+
+The A6000 profile uses the same ViT-B/32 backbone, input frames and pinned weights. It probes physical batch sizes from 8 to 256 in BF16 with and without activation checkpointing. It prefers a larger batch among configurations within 85% of the fastest measured model throughput while reserving GPU memory headroom. Mean and learned pooling use the same measured batch, so their in-batch contrastive negatives are comparable. The saved test evaluation still uses FP32. Compare results against the older batch-24 run as a different training recipe.
+
+Rerun the same command with the same settings to resume after interruption. Check `output/a3/msrvtt/m3_clip_a6000_tuned/runner.log` for progress and `gpu_probe.json` for the selected batch, checkpointing, throughput and peak reserved VRAM. After completion, `ablation_summary.json` reports recall, median rank, paired outcomes and timing. `paired_ranks.csv` gives the rank and top retrieval per caption for both methods. The previous runner's results are in `m3_clip_a6000/`. Let any active job using the earlier code finish or stop it before updating the checkout.
+
 ## Reproduce M2
 
 Run the commands from the repository root. The recorded environment used Python 3.12.10, PyTorch 2.9.1+cu128, Torchvision 0.24.1+cu128, Transformers 4.57.6, PyAV 19.0.2, NumPy 2.5.5, safetensors and Pillow. Point `TORCH_HOME` and `HF_HOME` at your model caches if needed.
@@ -53,6 +69,20 @@ python -B -m A3.train_msrvtt_e2e train --experiment CLIP-B32-FULL --output-root 
 ```
 
 Each run saves `best.pt` and `last.pt` under `<output-root>/<experiment>/seed_42/full/`. Validation Recall@1 selects the best checkpoint, with ties going to the earliest epoch. CLIP includes its zero-shot checkpoint at epoch 0. To resume an interrupted run, use its original code, arguments and `--resume`.
+
+## ViT-B/16 on GPU 1
+
+Use the `codex/a3-a6000-b16` branch in a separate checkout from the ViT-B/32 branch.
+
+```bash
+git clone --branch codex/a3-a6000-b16 https://github.com/quocthescaredycat/DL-ASS.git DL-ASS-B16 && cd DL-ASS-B16 && bash A3/run_a6000_b16.sh
+```
+
+The default physical GPU index is 1. On the same GPU, run after the existing B/32 job has freed its VRAM. The runner verifies the six existing MSR-VTT manifests and uses the pinned native OpenAI ViT-B/16 snapshot. It profiles physical batches of 32, 64 and 128 with 8 and 16 frames, does 50 optimizer steps per viable pilot after a two-step screen, and benchmarks the cached RGB loader. It prefers a viable 16-frame recipe and enables activation checkpointing if the 16-frame candidates require it. It maintains full video coverage through the final training batch.
+
+The runner evaluates eight-frame zero-shot B/16 for the backbone comparison and a second zero-shot configuration if training uses 16 frames. Mean and residual fusion both start from native pretrained B/16 weights and use the same profiled recipe. Both have a 15-epoch cap, five-epoch minimum and four-epoch validation patience. Actual stopping epochs can differ. All tests use the full 55,544-caption, 2,990-clip gallery. Cross-generation fine-tuned comparisons measure the combined system changes.
+
+Allow about 60 GB free for the sources, runtime, RGB caches and checkpoints in a fresh checkout. Rerun `bash A3/run_a6000_b16.sh` from that checkout with the original settings to resume. Optional overrides include `A3_B16_WORKERS=8`, `A3_B16_PROFILE_STEPS=100` and `A3_B16_SEED=43`. Worker count remains subject to available CPU and shared memory. Results are saved under `output/a3/msrvtt/m3_clip_a6000_b16/seed_42/` by default. Read `hardware_profile.json`, `ablation_summary.json`, `paired_ranks.csv` and each arm's checkpoint and epoch logs.
 
 ## Earlier experiments and attention ablations
 

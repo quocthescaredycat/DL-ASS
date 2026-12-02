@@ -1,0 +1,101 @@
+sample_row,split,category,video_id,sen_id,verdict,review_note
+1,train,0,video4297,8980,visually_supported,The central description is visually supported.
+2,train,0,video858,115748,ambiguous,The sheets and woman are visible. The neck stretch is unclear.
+3,train,1,video2633,19142,visually_supported,The central description is visually supported.
+4,train,1,video2296,7003,ambiguous,An interview-like setting is visible. The topic needs speech or clearer context.
+5,train,2,video5852,75973,visually_supported,The central description is visually supported.
+6,train,2,video834,6201,ambiguous,Toys and an object are visible. The handoff is unclear.
+7,train,3,video260,31767,ambiguous,The fight is visible. Commentary cannot be heard.
+8,train,3,video886,35487,visually_supported,The central description is visually supported.
+9,train,4,video4887,121500,visually_supported,The central description is visually supported.
+10,train,4,video6128,73806,ambiguous,A speaker and ornate interior are visible. The topic needs audio.
+11,train,5,video6039,105357,visually_supported,The central description is visually supported.
+12,train,5,video6431,130693,ambiguous,A guitar and screen are visible. The file-location claim is unclear.
+13,train,6,video1756,2928,visually_supported,The central description is visually supported.
+14,train,6,video3733,5280,visually_supported,The central description is visually supported.
+15,train,7,video1507,91710,ambiguous,The cashier scene is visible. Yelling cannot be verified.
+16,train,7,video4270,83408,ambiguous,The person is visible. Explaining is unclear in the stills.
+17,train,8,video1355,137690,ambiguous,Several named scenes are visible. The end of the listed sequence is unclear in these frames.
+18,train,8,video1902,76083,visually_supported,The central description is visually supported.
+19,train,9,video1082,48521,visually_supported,The central description is visually supported.
+20,train,9,video4891,54671,ambiguous,A presenter and car are visible. Advice on where to buy needs audio.
+21,train,10,video3083,40928,visually_supported,The central description is visually supported.
+22,train,10,video5225,11241,visually_supported,The central description is visually supported.
+23,train,11,video4184,122163,ambiguous,The red streetcar is visible. The museum purpose is unclear.
+24,train,11,video5284,9054,visually_supported,The central description is visually supported.
+25,train,12,video300,59309,visually_supported,The central description is visually supported.
+26,train,12,video4298,54631,ambiguous,A presenter and CERN imagery are visible. The claimed discussion topic needs audio.
+27,train,13,video4594,61122,ambiguous,Animated animals are visible. The kick is unclear.
+28,train,13,video1466,61741,visually_supported,The central description is visually supported.
+29,train,14,video6170,17409,ambiguous,The dolls are visible. Taking photos is unclear.
+30,train,14,video2125,14482,visually_supported,The central description is visually supported.
+31,train,15,video2081,19512,ambiguous,A performance is visible. The lyrics cannot be verified.
+32,train,15,video1050,133648,visually_supported,The central description is visually supported.
+33,train,16,video3620,123851,visually_supported,The central description is visually supported.
+34,train,16,video5118,115225,visually_supported,The central description is visually supported.
+35,train,17,video2838,102206,ambiguous,"The dark frames do not resolve the child, water and speech topic."
+36,train,17,video2727,125628,visually_supported,The central description is visually supported.
+37,train,18,video800,76946,visually_supported,The central description is visually supported.
+38,train,18,video6372,131117,visually_supported,The central description is visually supported.
+39,train,19,video5716,9505,ambiguous,Face wiping is visible. The mirror is unclear.
+40,train,19,video2409,104334,ambiguous,A man and cliff are visible. The vehicle flipping is unclear.
+41,val,0,video6782,54248,visually_supported,The central description is visually supported.
+42,val,1,video6711,78970,ambiguous,An exchange is plausible. The specific request needs audio.
+43,val,2,video6662,34167,visually_supported,The central description is visually supported.
+44,val,3,video6541,390,visually_supported,The central description is visually supported.
+45,val,4,video6710,8008,ambiguous,Media and street scenes are visible. The man's speech topic is unclear.
+46,val,5,video6650,33046,ambiguous,Political-looking footage is visible. The reporter's role and spoken topic are unclear.
+47,val,6,video6802,37106,visually_supported,The central description is visually supported.
+48,val,7,video7006,11555,ambiguous,Men on a stage and reaction shots are visible. The parody and judging roles are unclear.
+49,val,8,video6724,76574,visually_supported,The central description is visually supported.
+50,val,9,video6623,28968,visually_supported,The central description is visually supported.
+51,val,10,video6566,86783,ambiguous,The clip shows toy-like objects. Building them is unclear.
+52,val,11,video6795,37715,ambiguous,A presenter is visible. The beauty topic needs audio or clearer context.
+53,val,12,video6942,137512,ambiguous,The book covers and download prompts are visible. The claimed presenter and new site are unclear.
+54,val,13,video6703,107567,ambiguous,Green pieces in a transparent container are visible. The exact food and white bowl description are uncertain.
+55,val,14,video6609,89896,visually_supported,The central description is visually supported.
+56,val,15,video6934,91042,visually_supported,The central description is visually supported.
+57,val,16,video6969,112581,visually_supported,The central description is visually supported.
+58,val,17,video6557,68624,visually_supported,The central description is visually supported.
+59,val,18,video6715,114473,visually_supported,The central description is visually supported.
+60,val,19,video7003,59382,visually_supported,The central description is visually supported.
+61,test,0,video8271,197019,ambiguous,Pool and performance scenes are visible. The claimed sequence across stages is unclear.
+62,test,0,video8245,167634,visually_supported,The central description is visually supported.
+63,test,1,video9782,161397,visually_supported,The central description is visually supported.
+64,test,1,video8072,159520,visually_supported,The central description is visually supported.
+65,test,2,video7519,181028,ambiguous,Gameplay is visible. The commentary cannot be heard.
+66,test,2,video9909,181350,visually_supported,The central description is visually supported.
+67,test,3,video7604,161033,visually_supported,Wrestling is visible. One sampled frame has strong visual distortion.
+68,test,3,video8450,190145,ambiguous,The helicopter and mountain are visible. Exiting and conversation are unclear.
+69,test,4,video9522,166308,visually_supported,The central description is visually supported.
+70,test,4,video7040,143816,visually_supported,The central description is visually supported.
+71,test,5,video7883,183623,ambiguous,Glasses and blue shirt are visible. The spoken topic is unclear.
+72,test,5,video9406,181109,visually_supported,The central description is visually supported.
+73,test,6,video9350,178084,ambiguous,Talking-head scenes are visible. The named show's identity is unclear.
+74,test,6,video7933,177471,visually_supported,The central description is visually supported.
+75,test,7,video7981,169896,ambiguous,A person and road are visible. Driving the car is unclear.
+76,test,7,video9784,168300,visually_supported,The central description is visually supported.
+77,test,8,video9072,167235,ambiguous,An animated clip in a theater frame is visible. The caption's stage description is ambiguous.
+78,test,8,video8140,140660,visually_supported,The central description is visually supported.
+79,test,9,video7296,149531,visually_supported,The central description is visually supported.
+80,test,9,video9949,182689,visually_supported,The central description is visually supported.
+81,test,10,video8150,179467,ambiguous,A desktop with a small inset is visible. Active gameplay is unclear.
+82,test,10,video7299,161518,visually_supported,The central description is visually supported.
+83,test,11,video7405,197422,visually_supported,The central description is visually supported.
+84,test,11,video9253,189457,ambiguous,A pair is visible near the water. The conversation and exact action are unclear.
+85,test,12,video7633,175997,likely_mismatch,All decoded frames show a dermatology presentation with rosacea slides. No reality-show scene is visible.
+86,test,12,video9735,193525,ambiguous,A factory-like process is visible. The speaker and topic are unclear.
+87,test,13,video8187,166739,visually_supported,The central description is visually supported.
+88,test,13,video9376,151614,visually_supported,The central description is visually supported.
+89,test,14,video7908,169066,visually_supported,The central description is visually supported.
+90,test,14,video9359,150369,ambiguous,Beach and shark imagery are visible. The voiceover cannot be verified.
+91,test,15,video8704,184792,visually_supported,The central description is visually supported.
+92,test,15,video9572,144954,visually_supported,"All-frame follow-up shows the woman and children in the bus, a scene missed by the four-frame sheet."
+93,test,16,video9142,144703,visually_supported,The central description is visually supported.
+94,test,16,video8835,189267,visually_supported,The central description is visually supported.
+95,test,17,video7911,156790,ambiguous,The ingredients and pot are visible. The accompanying instructions cannot be heard.
+96,test,17,video7540,184040,visually_supported,The central description is visually supported.
+97,test,18,video8268,150300,visually_supported,The central description is visually supported.
+98,test,18,video8251,180842,visually_supported,The central description is visually supported.
+99,test,19,video9513,150141,ambiguous,The movie-like performance is visible. The Hindi-language claim cannot be verified.
+100,test,19,video9326,141287,visually_supported,The central description is visually supported.

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Assignment 3 &mdash; MSR-VTT Dataset Proposal &mdash; CO3133</title>
+  <title>Assignment 3 &mdash; MSR-VTT Video&ndash;Text Retrieval &mdash; CO3133</title>
   <link rel="stylesheet" href="style.css?v=2" />
   <style>
     .table-scroll { overflow-x: auto; }
@@ -17,21 +17,21 @@
       header h1 { font-size: 1.7rem; }
     }
 
-    #m2-title {
+    #m2-title, #m3-title {
       margin: 0 0 6px;
       padding: 0;
       border: 0;
       font: 800 1.7rem/1.15 'Playfair Display', Georgia, serif;
       color: #1a1a1a;
     }
-    #m2 h3 { font-size: 1.1rem; margin-bottom: 10px; padding-bottom: 6px; border-bottom: 1px solid #ddd; }
-    #m2 .table-scroll { margin: 12px 0 16px; container-type: inline-size; }
-    #m2 caption { inline-size: 100cqi; }
-    #m2 .metrics { min-width: 530px; }
-    #m2 .metrics td, #m2 .metrics thead th, #m2 .counts td { text-align: right; white-space: nowrap; }
-    #m2 .metrics thead th:first-child { text-align: left; }
+    :is(#m2, #m3) h3 { font-size: 1.1rem; margin-bottom: 10px; padding-bottom: 6px; border-bottom: 1px solid #ddd; }
+    :is(#m2, #m3) .table-scroll { margin: 12px 0 16px; container-type: inline-size; }
+    :is(#m2, #m3) caption { inline-size: 100cqi; }
+    :is(#m2, #m3) .metrics { min-width: 530px; }
+    :is(#m2, #m3) .metrics td, :is(#m2, #m3) .metrics thead th, #m2 .counts td { text-align: right; white-space: nowrap; }
+    :is(#m2, #m3) .metrics thead th:first-child { text-align: left; }
     #m2 .metrics tbody + tbody tr:first-child > * { border-top: 1px solid #ccc; }
-    #m2 .selected { background: #edf3fa; }
+    :is(#m2, #m3) .selected { background: #edf3fa; }
     #m2 summary { cursor: pointer; color: #1a4b8c; font-weight: 600; }
   </style>
 </head>
@@ -41,10 +41,13 @@
 
     <header class="assignment-header">
       <h1>Assignment 3 &mdash; Video&ndash;Text Retrieval</h1>
-      <p class="sub">Group G-09 &middot; CC01 &middot; M1 Dataset Proposal</p>
+      <p class="sub">Group G-09 &middot; CC01 &middot; CO3133</p>
       <p>Multimodal Deep Learning: retrieving short videos from English captions using the MSR-VTT-10K dataset.</p>
+      <nav aria-label="Assignment milestones">
+        <a href="#m3">Milestone 3 Final</a> &middot; <a href="A3/G09_A3_Report.pdf">Final report (PDF)</a> &middot;
+        <a href="#m2">Milestone 2 Draft</a> &middot; <a href="#m1">Milestone 1 Proposal</a>
+      </nav>
       <p><a href="#dataset">Dataset and preliminary EDA</a> &middot; <a href="#models">Planned models</a> &middot; <a href="#protocol">Evaluation plan</a></p>
-      <p><a href="#m2">Jump to the Milestone 2 Draft &darr;</a></p>
     </header>
 
     <section>
@@ -53,7 +56,7 @@
       <p>CO3133 &middot; Deep Learning and Its Applications &middot; Semester 261 &middot; Instructor: Lê Thành Sách</p>
     </section>
 
-    <section>
+    <section id="m1">
       <h2>Dataset proposal status</h2>
       <p><strong>Pending instructor review.</strong> We propose using MSR-VTT-10K for text-to-video retrieval, with video-only and text-only retrieval diagnostics as the proposed unimodal baselines.</p>
       <p>This M1 proposal uses published dataset statistics and a planned experiment protocol. We request confirmation that the two diagnostics satisfy the unimodal baseline requirement. Main experiments will begin after the instructor records <strong>Approved</strong> or <strong>Approved with conditions</strong>.</p>
@@ -272,6 +275,75 @@
 
     <footer>
       <p>M2 Draft &middot; Due <time datetime="2026-11-25T23:59:00+07:00">25 November 2026 at 23:59 GMT+7</time></p>
+    </footer>
+  </section>
+
+  <section id="m3" class="page" aria-labelledby="m3-title">
+    <header class="assignment-header">
+      <h2 id="m3-title">Milestone 3 Final &mdash; Caption-Weighted Fusion</h2>
+      <p>Fine-tuned CLIP ViT-B/16 with caption-weighted pooling achieved <strong>32.428% Recall@1</strong> on MSR-VTT-10K. The matched mean-pooling model reached 32.241%.</p>
+      <nav aria-label="Final milestone">
+        <a href="A3/G09_A3_Report.pdf">Final report (PDF)</a> &middot; <a href="#m3-results">Test results</a> &middot;
+        <a href="#m3-errors">Error analysis</a> &middot; <a href="#m3-reproducibility">Reproduction</a>
+      </nav>
+    </header>
+
+    <section>
+      <h3>Dataset and fusion experiment</h3>
+      <p>The <a href="#m2-dataset">audited split</a> retains 9,999 clips and 185,337 English captions. We used the original train, validation and test partitions after cleaning, and sampled 16 RGB frames per clip for the final models. A visual review of 100 sampled pairs found 60 with visual support, 39 ambiguous pairs and one likely mismatch.</p>
+      <p>The mean baseline averages CLIP frame embeddings and scores the resulting video embedding against the caption. The improved model adds a caption-dependent correction to that score. It uses softmax weights over frame&ndash;caption similarities and learns two scalars that control the weights' sharpness and the correction's strength.</p>
+      <p>Both arms start from the same pretrained CLIP ViT-B/16 checkpoint and fine-tune both encoders and projections with a bidirectional contrastive objective. They share seed 42, data, frame sampling and a 15-epoch training budget. Full-gallery validation Recall@1 selected epoch 15 for mean pooling (50.402%) and epoch 14 for caption-weighted pooling (50.565%).</p>
+    </section>
+
+    <section id="m3-results">
+      <h3>Held-out results and fusion ablation</h3>
+      <p>Each row ranks the same 2,990 test clips for all 55,544 test captions. Recall@K measures the percentage of queries whose annotated clip appears in the top K. The <a href="#results">M2 results</a> also report the video-only segment-matching and text-only caption-matching baselines on their respective tasks.</p>
+      <div class="table-scroll" role="region" aria-label="Final text-to-video retrieval results" tabindex="0">
+        <table class="metrics">
+          <caption>Full-gallery text-to-video retrieval. Recall values are percentages.</caption>
+          <thead>
+            <tr><th scope="col">Configuration</th><th scope="col">R@1</th><th scope="col">R@5</th><th scope="col">R@10</th><th scope="col">Median rank</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">B/32 M2 Fine-Tuned Mean</th><td>28.617%</td><td>53.370%</td><td>63.758%</td><td>5</td></tr>
+            <tr><th scope="row">B/16 Pretrained Mean, 16 frames</th><td>23.363%</td><td>43.688%</td><td>53.010%</td><td>8</td></tr>
+            <tr><th scope="row">B/16 Fine-Tuned Mean</th><td>32.241%</td><td>57.754%</td><td>67.863%</td><td>4</td></tr>
+            <tr class="selected"><th scope="row">B/16 Fine-Tuned Caption-Weighted</th><td><strong>32.428%</strong></td><td>57.794%</td><td>68.004%</td><td>4</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>In the matched B/16 ablation, caption weighting added 0.187, 0.040 and 0.140 percentage points at R@1, R@5 and R@10. It moved 1,467 queries into first place and 1,363 out, for 104 net top-1 hits. The 95% paired bootstrap interval for the R@1 gain (grouped by source video) spans &minus;0.056 to +0.431 percentage points. Training-seed variability was unmeasured.</p>
+      <p>The final model gains 3.811 percentage points at R@1 over the M2 B/32 model. This comparison includes changes to the backbone, frame count and training recipe.</p>
+    </section>
+
+    <section id="m3-errors">
+      <h3>Qualitative results and limitations</h3>
+      <ul>
+        <li><strong>Soccer player in pink shorts.</strong> Caption weighting improved the target from rank 4 to 1. The target shows the player, ball and pitch, while the mean model chose a clip of a child on grass.</li>
+        <li><strong>Making a paper airplane.</strong> The target fell from rank 1 to 4. It shows the paper being folded, while the caption-weighted model chose a clip showing a finished plane being held and flown.</li>
+        <li><strong>Reality TV scene.</strong> The annotated clip shows a dermatology presentation. Both models ranked a studio entertainment clip first, and both count as misses under single-target scoring.</li>
+      </ul>
+      <p>Identical normalized descriptions assigned to multiple clips affected 5,440 test queries (9.79%). Generic wording, missing audio and brief actions between sampled frames can make the annotated clip difficult to identify.</p>
+    </section>
+
+    <section>
+      <h3>Compute cost</h3>
+      <p>Both B/16 models trained on an NVIDIA RTX A6000 with BF16, batch size 32 and activation checkpointing. Training took about 87 minutes per model, with a peak of 11.31 GiB of reserved GPU memory in both runs.</p>
+      <p>Caption weighting increased scoring time from 0.379 to 3.107 seconds across the full test set because it scores individual frame embeddings for each query. End-to-end test time rose from 142.15 to 144.59 seconds, with gallery encoding accounting for most of the runtime.</p>
+    </section>
+
+    <section id="m3-reproducibility">
+      <h3>Reproduction</h3>
+      <p>The report includes the split audit, training configuration, checkpoint hashes and reconstruction commands. The checkpoint binaries are stored on the training VM.</p>
+      <ul>
+        <li><a href="A3/G09_A3_Report.pdf">Final report and checkpoint details (PDF)</a></li>
+        <li><a href="https://github.com/quocthescaredycat/DL-ASS/blob/a6c7760ccfadf9fd69aa7fffbf8de17a436cf20d/A3/README.md#vit-b16-on-gpu-1">A3 setup and B/16 reproduction guide</a></li>
+        <li><a href="https://github.com/quocthescaredycat/DL-ASS/tree/a6c7760ccfadf9fd69aa7fffbf8de17a436cf20d/A3">Source revision used for the B/16 runs</a></li>
+      </ul>
+    </section>
+
+    <footer>
+      <p>Milestone 3 Final &middot; <time datetime="2026-12-02">2 December 2026</time></p>
     </footer>
   </section>
 </body>

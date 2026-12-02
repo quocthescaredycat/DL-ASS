@@ -20,6 +20,9 @@ import torch
 
 from .extract_msrvtt_features import TEXT_LIMIT, TEXT_MODEL, TEXT_REVISION, sha256
 from .msrvtt_clip import (
+    CLIP_B16_MODEL,
+    CLIP_B16_REVISION,
+    CLIP_B16_WEIGHTS_SHA256,
     CLIP_MODEL,
     CLIP_REVISION,
     CLIP_TEXT_LIMIT,
@@ -62,6 +65,16 @@ PRESETS = {
         "save_epoch_checkpoints": True, "save_every": 64, "checkpointing": True, "amp": False,
     },
 }
+for fusion in ("mean", "learned"):
+    PRESETS[f"M3-CLIP-{fusion}"] = PRESETS["CLIP-B32-FULL"]
+CLIP_B16_PRESET = {
+    **PRESETS["CLIP-B32-FULL"], "clip_backbone": "b16", "frames": 16, "batch_size": 128,
+    "epochs": 15, "min_epochs": 5, "patience": 4, "cnn_lr": 1e-5, "text_lr": 5e-6,
+    "projection_lr": 1e-5, "clip_fusion_lr": 1e-4, "workers": 8,
+    "amp": True, "amp_dtype": "bfloat16", "checkpointing": False,
+}
+for fusion in ("mean", "learned"):
+    PRESETS[f"CLIP-B16-{fusion}"] = {**CLIP_B16_PRESET, "clip_fusion": fusion}
 
 
 class PhaseTimes:
@@ -114,8 +127,11 @@ def build_optimizer(model, config, batches):
         if model.logit_scale is not None:
             no_decay.add(id(model.logit_scale))
     groups = []
-    for role, lr in (("cnn", config["cnn_lr"]), ("transformer", config["text_lr"]),
-                     ("projection", config["projection_lr"])):
+    rates = {"cnn": config["cnn_lr"], "transformer": config["text_lr"],
+             "projection": config["projection_lr"]}
+    if "fusion" in roles:
+        rates["fusion"] = config["clip_fusion_lr"]
+    for role, lr in rates.items():
         params = [param for param in roles[role] if param.requires_grad or config["progressive"]]
         decay_params = [parameter for parameter in params if id(parameter) not in no_decay]
         no_decay_params = [parameter for parameter in params if id(parameter) in no_decay]
@@ -197,7 +213,8 @@ def forward_batch(model, batch, device, config, timing):
     with timing.phase("preprocess_seconds"):
         gpu["pixels"] = model.prepare_video(gpu)
     with timing.phase("forward_seconds"):
-        with torch.autocast(device.type, enabled=config["amp"], dtype=torch.float16):
+        dtype = torch.bfloat16 if config.get("amp_dtype") == "bfloat16" else torch.float16
+        with torch.autocast(device.type, enabled=config["amp"], dtype=dtype):
             scores, mask = model(gpu)
         loss = model.retrieval_loss(scores, mask)
     return scores, mask, loss
@@ -209,9 +226,10 @@ def measured_gpu_samples(directory):
         return None
     stream = (directory / "gpu.csv").open("a", encoding="utf-8")
     try:
-        # This is whole-device utilization under WDDM, including desktop applications.
+        # Whole-device statistics also include other applications on the selected card.
+        gpu = os.environ.get("A3_NVIDIA_GPU")
         return subprocess.Popen([name, "--query-gpu=timestamp,utilization.gpu,memory.used,power.draw",
-                                 "--format=csv,noheader,nounits", "-l", "2"],
+                                 "--format=csv,noheader,nounits", "-l", "2", *(["-i", gpu] if gpu else [])],
                                 stdout=stream, stderr=subprocess.DEVNULL,
                                 creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
     finally:
@@ -229,6 +247,13 @@ def point_to_checkpoint(target, snapshot):
     temporary.unlink(missing_ok=True)
     os.link(snapshot, temporary)
     temporary.replace(target)
+
+
+def prune_clip_snapshots(directory, best_epoch, current_epoch):
+    keep = {f"epoch_{epoch:02d}.pt" for epoch in (0, best_epoch, current_epoch)}
+    for snapshot in directory.glob("epoch_*.pt"):
+        if snapshot.name not in keep:
+            snapshot.unlink()
 
 
 def eligible_for_stop(config, completed, best_epoch):
@@ -337,7 +362,7 @@ def training_epoch(model, loader, optimizer, scheduler, scaler, config, device, 
                 evidence = probe_gradients(model) if needs_probe else None
                 if config["clip_grad"]:
                     grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), config["clip_grad"],
-                                                              error_if_nonfinite=not config["amp"])
+                                                              error_if_nonfinite=not scaler.is_enabled())
                 previous_scale = scaler.get_scale()
                 scaler.step(optimizer)
                 scaler.update()
@@ -429,7 +454,10 @@ def protocol(config):
     from .train_msrvtt_baselines import PROTOCOLS
 
     if config.get("clip_weights"):
-        return "All captions to full B0 gallery; eight uniform CLIP frames, mean of unit embeddings, cosine ranking"
+        frames = str(config["frames"]) if config.get("patch_size") == 16 else "eight"
+        if config.get("clip_fusion") == "learned":
+            return f"All captions to full B0 gallery; {frames} uniform CLIP frames, caption-conditioned residual frame scores"
+        return f"All captions to full B0 gallery; {frames} uniform CLIP frames, mean of unit embeddings, cosine ranking"
     task = config["model"]
     if task == "video-only":
         return f"First {config['frames'] // 2} sampled frames to last {config['frames'] // 2}; full B0 gallery"
@@ -524,9 +552,25 @@ def train(config, directory, manifests, hashes, resume=False):
     has_recovery = resume and (
         (directory / "last.pt").exists() or (directory / "best.pt").exists()
         or any((directory / "checkpoints").glob("epoch_*.pt")))
-    model = build_model(config, pretrained=not has_recovery).to(device)
+    initialization = config.get("clip_init")
+    model = build_model(config, pretrained=not (has_recovery or initialization))
+    if initialization and not has_recovery:
+        source = Path(initialization["path"])
+        if sha256(source) != initialization["sha256"]:
+            raise ValueError("CLIP initialization checkpoint changed")
+        warm_start = torch.load(source, map_location="cpu", weights_only=True)
+        previous = warm_start["config"]
+        if (previous.get("manifest_sha256") != hashes
+                or previous.get("clip_weights", {}).get("input_sha256") != config["clip_weights"]["input_sha256"]
+                or previous.get("clip_fusion", "mean") != "mean"
+                or previous.get("frames") != config["frames"]):
+            raise ValueError("Expected a mean CLIP checkpoint with the same manifests, weights and frame count")
+        model.clip.load_state_dict({key.removeprefix("clip."): value for key, value in warm_start["model"].items()})
+        del warm_start
+    model.to(device)
     optimizer, scheduler = build_optimizer(model, config, len(loader))
-    scaler = torch.amp.GradScaler(device.type, enabled=config["amp"], init_scale=1024)
+    scaler = torch.amp.GradScaler(device.type, enabled=config["amp"] and config.get("amp_dtype") != "bfloat16",
+                                  init_scale=1024)
     save_json(directory / "dataset.json", {"manifests": hashes, "training_tokens": data.token_info,
                                            "validation_tokens": validation.token_info,
                                            "training_videos": len(data), "training_captions": len(data.captions),
@@ -634,7 +678,15 @@ def train(config, directory, manifests, hashes, resume=False):
                 initial_weights = {id(parameter): parameter.detach().to("cpu", copy=True)
                                    for parameter in model.parameters() if parameter.requires_grad}
                 diagnostic_start_batch = state["current"]["batches"]
-            record = training_epoch(model, loader, optimizer, scheduler, scaler, config, device, state, save)
+            if config.get("train_tf32"):
+                precision = torch.get_float32_matmul_precision()
+                torch.set_float32_matmul_precision("high")
+                try:
+                    record = training_epoch(model, loader, optimizer, scheduler, scaler, config, device, state, save)
+                finally:
+                    torch.set_float32_matmul_precision(precision)
+            else:
+                record = training_epoch(model, loader, optimizer, scheduler, scaler, config, device, state, save)
             if config.get("optimizer_diagnostics"):
                 record.update(epoch_weight_diagnostics(model, initial_weights))
                 record["weight_update_from_batch"] = diagnostic_start_batch
@@ -665,6 +717,8 @@ def train(config, directory, manifests, hashes, resume=False):
                 if improved:
                     point_to_checkpoint(best_checkpoint, snapshot)
                 point_to_checkpoint(checkpoint, snapshot)
+                if config.get("compact_clip_snapshots"):
+                    prune_clip_snapshots(epoch_directory, state["best_epoch"], state["epoch"])
             else:
                 if improved:
                     save(best_checkpoint)
@@ -717,16 +771,22 @@ def eval_checkpoint(args):
     model = build_model(config, pretrained=False).to(device)
     model.load_state_dict(saved["model"])
     del saved
-    data = RetrievalData(config, args.split, manifests, hashes)
+    evaluate_to_file(model, config, args.split, manifests, hashes, output, args.examples, started,
+                     {"checkpoint": str(path), "checkpoint_sha256": sha256(path)})
+
+
+def evaluate_to_file(model, config, split, manifests, hashes, output, with_examples, started, provenance):
+    device = torch.device(config["device"])
+    data = RetrievalData(config, split, manifests, hashes)
     loader = build_gallery_loader(data, config, device)
     if device.type == "cuda":
         torch.cuda.reset_peak_memory_stats(device)
-    metrics, examples = evaluate(model, data, loader, config, device, args.examples)
-    result = {"split": args.split, "checkpoint": str(path), "checkpoint_sha256": sha256(path),
+    metrics, examples = evaluate(model, data, loader, config, device, with_examples)
+    result = {"split": split, **provenance, "parameter_counts": parameter_counts(model),
               "protocol": protocol(config), "metrics": metrics, "peak_vram": peak_memory(device),
               "wall_seconds_including_setup": time.perf_counter() - started, "config": config}
     output.parent.mkdir(parents=True, exist_ok=True)
-    if args.examples:
+    if with_examples:
         examples_path = output.with_name(output.stem + "_ranks.json")
         save_json(examples_path, examples)
         result["examples_path"] = examples_path.name
@@ -757,7 +817,11 @@ def training_options(parser, defaults=None):
     parser.add_argument("--progressive", type=int, nargs=2, metavar=("FROZEN_EPOCHS", "PARTIAL_EPOCHS"))
     parser.add_argument("--init-frozen-projections", type=Path, help="Warm-start from a frozen B0 text-only or multimodal checkpoint")
     parser.add_argument("--extend-from", type=Path, help="Continue a completed run with a fresh LR schedule")
-    parser.add_argument("--clip-weights", type=Path, help="Use the verified local OpenAI CLIP ViT-B/32 snapshot")
+    parser.add_argument("--clip-weights", type=Path, help="Use the verified local OpenAI CLIP snapshot")
+    parser.add_argument("--clip-backbone", choices=("b32", "b16"), default="b32")
+    parser.add_argument("--clip-init", type=Path, help="Initialize both encoders from a mean CLIP checkpoint")
+    parser.add_argument("--clip-fusion", choices=("mean", "learned"), default="mean")
+    parser.add_argument("--clip-fusion-lr", type=float, default=0.01)
     parser.add_argument("--epochs", type=int, default=30)
     parser.add_argument("--patience", type=int, default=7)
     parser.add_argument("--min-epochs", type=int, default=1)
@@ -783,9 +847,10 @@ def training_options(parser, defaults=None):
     parser.add_argument("--schedule", choices=("cosine", "constant"), default="cosine")
     parser.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto")
     parser.add_argument("--amp", action=argparse.BooleanOptionalAction, default=True)
+    parser.add_argument("--amp-dtype", choices=("float16", "bfloat16"), default="float16")
     parser.add_argument("--amp-cnn", action=argparse.BooleanOptionalAction, default=False,
                         help="Include the CNN in FP16 autocast; FP32 CNN is the default for GTX 1660 stability")
-    parser.add_argument("--checkpointing", action="store_true")
+    parser.add_argument("--checkpointing", action=argparse.BooleanOptionalAction, default=False)
     parser.add_argument("--freeze-bn-stats", action="store_true",
                         help="Keep pretrained BatchNorm running statistics while training affine parameters")
     parser.add_argument("--cnn-frame-chunk", type=int, default=0,
@@ -805,7 +870,8 @@ def training_options(parser, defaults=None):
 
 def prepare_config(args):
     config = vars(args).copy()
-    for key in ("command", "resume", "init_frozen_projections", "extend_from", "clip_weights"):
+    for key in ("command", "resume", "init_frozen_projections", "extend_from", "clip_weights",
+                "clip_init", "clip_fusion", "clip_fusion_lr", "amp_dtype", "clip_backbone"):
         config.pop(key, None)
     config["root"] = str(args.root.resolve())
     if args.output_root is None:
@@ -813,25 +879,42 @@ def prepare_config(args):
     config["output_root"] = str(args.output_root.resolve())
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", args.experiment):
         raise ValueError("Experiment name must be a single alphanumeric directory name")
-    if args.experiment == "CLIP-B32-FULL" and args.clip_weights is None:
-        raise ValueError("The CLIP-B32-FULL preset requires --clip-weights")
+    b16 = args.clip_backbone == "b16"
+    if (args.experiment == "CLIP-B32-FULL" or b16) and args.clip_weights is None:
+        raise ValueError("CLIP requires --clip-weights")
+    if (args.clip_init or args.clip_fusion == "learned") and not args.clip_weights:
+        raise ValueError("CLIP initialization and learned fusion require --clip-weights")
     if args.clip_weights:
-        if (args.model != "multimodal" or args.mode != "full" or args.frames != 8 or args.image_size != 224
+        if (args.model != "multimodal" or args.mode != "full" or (not b16 and args.frames != 8) or args.image_size != 224
                 or args.progressive or args.cached_features or args.init_frozen_projections or args.extend_from
                 or args.stratified_train_frames or args.clip_augmentation or not args.multi_positive_infonce
                 or not args.save_epoch_checkpoints or args.max_text_length != CLIP_TEXT_LIMIT):
-            raise ValueError("CLIP requires full multimodal training, eight uniform RGB frames, 77 tokens, "
+            raise ValueError("CLIP requires full multimodal training, uniform RGB frames, 77 tokens, "
                              "multi-positive InfoNCE and epoch snapshots")
         path = args.clip_weights.resolve()
         digest = sha256(path / "pytorch_model.bin")
-        if digest != CLIP_WEIGHTS_SHA256:
+        model, revision, expected = ((CLIP_B16_MODEL, CLIP_B16_REVISION, CLIP_B16_WEIGHTS_SHA256) if b16
+                                     else (CLIP_MODEL, CLIP_REVISION, CLIP_WEIGHTS_SHA256))
+        if digest != expected:
             raise ValueError("CLIP weight hash differs from the validation probe")
         inputs = ("config.json", "preprocessor_config.json", "tokenizer.json", "tokenizer_config.json",
                   "special_tokens_map.json", "vocab.json", "merges.txt")
-        config["clip_weights"] = {"path": str(path), "model": CLIP_MODEL, "revision": CLIP_REVISION,
+        config["clip_weights"] = {"path": str(path), "model": model, "revision": revision,
                                   "sha256": digest, "input_sha256": {name: sha256(path / name) for name in inputs}}
         config["eval_amp"] = False
         config["training_frame_cache"] = str(Path(config["output_root"]) / "train_rgb")
+        if b16:
+            config["patch_size"] = 16
+            config["train_tf32"] = True
+            config["compact_clip_snapshots"] = True
+        if args.clip_init:
+            source = args.clip_init.resolve(strict=True)
+            config["clip_init"] = {"path": str(source), "sha256": sha256(source)}
+        if args.clip_fusion == "learned":
+            if not math.isfinite(args.clip_fusion_lr) or args.clip_fusion_lr <= 0:
+                raise ValueError("CLIP fusion learning rate must be positive and finite")
+            config["clip_fusion"] = args.clip_fusion
+            config["clip_fusion_lr"] = args.clip_fusion_lr
     if args.cached_features and (args.mode != "frozen" or args.frames != 8 or args.image_size != 224 or args.progressive):
         raise ValueError("The B0 embedding cache requires frozen mode, eight frames and a 224px crop")
     if args.cached_features and (args.stratified_train_frames or args.clip_augmentation or args.max_text_length != TEXT_LIMIT):
@@ -881,6 +964,10 @@ def prepare_config(args):
     if config["device"] == "cuda" and not torch.cuda.is_available():
         raise RuntimeError("CUDA is unavailable")
     config["amp"] = args.amp and config["device"] == "cuda"
+    if args.amp_dtype == "bfloat16":
+        if not args.clip_weights or not config["amp"] or not torch.cuda.is_bf16_supported(including_emulation=False):
+            raise ValueError("BF16 requires CLIP training with a native BF16 CUDA device")
+        config["amp_dtype"] = args.amp_dtype
     config["amp_cnn"] = config["amp"] and args.amp_cnn
     config["feature_cache"] = str((args.root / "feature_cache/full").resolve()) if args.cached_features else None
     config["token_cache"] = str(args.output_root.resolve() / "inputs")
@@ -935,14 +1022,33 @@ def main():
     evaluation.add_argument("--output", type=Path)
     evaluation.add_argument("--device", choices=("cuda", "cpu"))
     evaluation.add_argument("--examples", action="store_true")
+    zero = sub.add_parser("zero-shot-clip")
+    training_options(zero, CLIP_B16_PRESET)
+    zero.add_argument("--output", type=Path, required=True)
+    zero.add_argument("--examples", action="store_true")
     args = parser.parse_args()
     if args.command == "evaluate":
         eval_checkpoint(args)
         return
+    output = args.output if args.command == "zero-shot-clip" else None
+    if output is not None:
+        if output.exists():
+            raise FileExistsError(output)
+        if args.clip_fusion != "mean" or args.clip_init:
+            parser.error("Zero-shot evaluation uses native pretrained weights with mean pooling")
+        started = time.perf_counter()
+        with_examples = args.examples
+        del args.output, args.examples
     config = prepare_config(args)
     set_seed(config["seed"], config["deterministic"], config["cpu_threads"])
     manifests, hashes = inspect_dataset(Path(config["root"]))
     config["manifest_sha256"] = hashes
+    if output is not None:
+        device = torch.device(config["device"])
+        model = build_model(config).to(device)
+        evaluate_to_file(model, config, "test", manifests, hashes, output, with_examples, started,
+                         {"checkpoint": None, "checkpoint_sha256": config["clip_weights"]["sha256"]})
+        return
     if config["feature_cache"]:
         config["feature_cache_report_sha256"] = check_feature_report(config["feature_cache"], hashes)
     directory = Path(config["output_root"]) / args.experiment / f"seed_{args.seed}" / args.mode

@@ -1,0 +1,85 @@
+\section{Category Inventory and Paired Outcomes}
+\label{app:inventory}
+Category IDs are the source dataset labels. In the left table, the three
+split columns count clips. The rightmost column counts caption queries in
+the test split. In the right table, the two exclusive-hit columns count
+queries whose target is at rank one for only one of the models.
+The signed change is $(\text{weighted only}-\text{mean only})/\text{queries}\times100$,
+reported in percentage points. Counts in this appendix come from the split
+manifests and paired rank file.
+
+\begin{table}[H]
+\small
+\centering
+\begin{minipage}[t]{.47\linewidth}
+\centering
+\begin{tabular}{@{}rrrrr@{}}
+\toprule
+ID & Train & Val & Test & Test queries\\
+\midrule
+\tablerows{split_category_rows}
+\midrule
+Total & 6,512 & 497 & 2,990 & 55,544\\
+\bottomrule
+\end{tabular}
+\caption{Category inventory.}
+\end{minipage}
+\hfill
+\begin{minipage}[t]{.51\linewidth}
+\centering
+\begin{tabular}{@{}rrrrr@{}}
+\toprule
+ID & Queries & Mean only & Wtd. only & $\Delta$ R@1\\
+\midrule
+\tablerows{paired_category_rows}
+\midrule
+Total & 55,544 & 1,363 & 1,467 & $+0.187$\\
+\bottomrule
+\end{tabular}
+\caption{Category top-1 outcomes.}
+\end{minipage}
+\end{table}
+
+The category-level counts partition the full test set. Summing the weighted-only
+and mean-only columns reproduces the exclusive top-1 counts in the main
+ablation table. Categories include clips with different numbers of captions,
+so the overall difference is the query-weighted average of the category
+differences. Per-category intervals and multiple-comparison inference remain
+outside the reported analysis.
+
+\clearpage
+\section{Detailed B/16 Epoch Records}
+\label{app:epochs}
+The table records the original epoch observations used to plot
+Figure~\ref{fig:curves}. Here validation Recall@1 is computed on 9,210
+captions and 497 clips. Training losses use in-batch negatives. Validation
+losses use the full gallery, so each series is most informative when
+compared across epochs under its own computation.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{rrrrrrr}
+\toprule
+& \multicolumn{3}{c}{B/16 Fine-Tuned Mean} &
+  \multicolumn{3}{c}{B/16 Fine-Tuned Caption-Weighted}\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Epoch & Train loss & Val loss & Val R@1 (\%) &
+        Train loss & Val loss & Val R@1 (\%)\\
+\midrule
+\tablerows{epoch_rows}
+\bottomrule
+\end{tabular}
+\caption{B/16 training and validation by epoch.}
+\end{table}
+
+The highest recorded validation Recall@1 for mean pooling is 50.402\% at
+epoch 15. For caption weighting it is 50.565\% at epoch 14. Each selected
+checkpoint is the same one used for the held-out retrieval figures and
+paired outcomes. Both arms cover the full preparation manifest and log
+3,060 optimizer updates. The selected and last checkpoint differ for
+caption weighting, which explains why the last row of the epoch table
+does not supply its reported held-out score.
+
+The category charts, cumulative rank curve and appendix rows can be rebuilt
+with \texttt{build\_evidence\_figures.py} in the report source folder after placing
+the archived evidence and audited manifests in the documented output tree.
